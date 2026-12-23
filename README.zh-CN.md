@@ -2,9 +2,7 @@
 
 [English](README.md) · 简体中文 · [文档](https://captain.udp.re/zh-cn/)
 
-Captain 在真实浏览器中求解验证码。你向 HTTP API 提交任务，Chromium 打开题目，决策模型判断图中有什么，最后返回 token。
-
-这是一个研究项目，只能在[你拥有或获准测试的系统](#负责任地使用)上运行。
+Captain 在真实浏览器中求解验证码。你向 HTTP API 提交任务，Chromium 打开题目，决策模型判断图中有什么，最后返回 token。它在你本机的 Docker 中运行，并自带 Web 面板。
 
 | 验证码 | 服务 | 服务器接受 | 中位耗时 | 每千次模型成本 |
 |---|---|:-:|:-:|:-:|
@@ -15,6 +13,10 @@ Captain 在真实浏览器中求解验证码。你向 HTTP API 提交任务，Ch
 reCAPTCHA 和 GeeTest 使用 `d1.3-ultra`，在公开演示页面上测试，Docker 中 10 个并发，每个任务使用一个住宅代理。Cloudflare 只是一次小规模测试：在一个公开演示页面上依次运行三个任务，未使用代理。另一个服务 `geetest-v4-slider-analysis` 直接分析保存的图片，不需要浏览器。
 
 ## 快速开始
+
+你需要已安装并正在运行的 [Docker](https://docs.docker.com/get-started/get-docker/)，以及一个 [OpenRouter](https://openrouter.ai/settings/keys) 密钥。
+
+### 1. 安装
 
 **macOS 和 Linux**
 
@@ -28,17 +30,31 @@ curl -fsSL https://captain.udp.re/install.sh | sh
 irm https://captain.udp.re/install.ps1 | iex
 ```
 
-Captain 在 Docker 中运行，请先安装并启动 [Docker](https://docs.docker.com/get-started/get-docker/)。安装程序把 Captain 安装到 `~/.captain` 并构建镜像（需要几分钟）；如果没有 Node.js 22 或更新版本，也会一并下载。
+安装程序把 Captain 安装到 `~/.captain`，并构建约 3 GB 的 Docker 镜像，需要几分钟。`captain` 命令依赖 Node.js，如果没有 22 或更新版本，会自动下载。安装结束时会显示面板的用户名和密码，只显示一次。
 
-打开新的终端并启动 API：
+### 2. 启动
+
+打开新的终端并运行：
 
 ```sh
 captain start
 ```
 
-然后打开 http://127.0.0.1:8787/panel/，用安装程序显示的用户名和密码登录，并在 Models 页面保存 [OpenRouter](https://openrouter.ai/settings/keys) 密钥。可以在 http://127.0.0.1:6080/vnc.html 观看浏览器。
+| 地址 | 内容 |
+|---|---|
+| http://127.0.0.1:8787/panel/ | Web 面板 |
+| http://127.0.0.1:8787/v1 | HTTP API |
+| http://127.0.0.1:6080/vnc.html | 浏览器实时画面 |
 
-在另一个终端中求解 GeeTest 的公开演示。macOS 和 Linux：
+这三个地址都只能从本机访问。
+
+### 3. 添加模型密钥
+
+登录面板，在 **Models** 页面保存 OpenRouter 密钥。默认模型是 `liquid/d1.3`。
+
+### 4. 求解验证码
+
+下面的任务求解 GeeTest 的公开演示。在另一个终端中运行，macOS 和 Linux：
 
 ```sh
 curl -s -X POST 'http://127.0.0.1:8787/v1/tasks?wait=60' \
@@ -62,53 +78,52 @@ Invoke-RestMethod -Method Post 'http://127.0.0.1:8787/v1/tasks?wait=60' `
 
 如果 `status` 是 `pending`，说明任务仍在运行，请稍后查询 `/v1/tasks/<id>`。如果是 `fail` 或 `error`，请参阅[故障排查](https://captain.udp.re/zh-cn/guides/troubleshooting/)。
 
-### 命令
-
-| 命令 | 作用 |
-|---|---|
-| `captain start` | 运行 API |
-| `captain password` | 重新生成随机的面板密码 |
-| `captain update` | 安装最新版本 |
-| `captain autoupdate off` | 关闭自动更新（默认开启），用 `on` 重新开启 |
-| `captain version` | 显示已安装的版本 |
-
-运行期间，Captain 每 6 小时检查一次更新，并且只在空闲 10 分钟后重启。要移除 Captain，请在 Docker 中删除 `captain-app` 镜像，删除 `~/.captain` 文件夹，并从 `PATH` 中去掉它的 `bin` 目录。
-
-### 使用 Docker Compose
-
-在本仓库的副本中创建 `.env` 文件，写入模型配置和随机的 `CAPTAIN_API_TOKEN`，然后运行：
-
-```sh
-npm run install:service
-```
-
-此后请求需要带上 `Authorization: Bearer <token>`。可以在 http://127.0.0.1:6080/vnc.html 观看浏览器。
-
-### 从源码运行
-
-需要 Node.js 22 或更新版本，并在本仓库的副本中准备好 `.env` 文件：
-
-```sh
-npm install
-npx patchright install chromium
-npm run build
-node --env-file=.env dist/apps/api.js
-```
-
 ## Web 面板
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="面板首页：成功次数、运行趋势和各验证码的成功率" /></picture>
 
-Captain 自带 [Web 面板](https://captain.udp.re/zh-cn/guides/panel/)，可以查看结果、速度、成本和每次运行的日志，开关验证码类型并为其选择模型，设置代理并创建 API 密钥。
+| 页面 | 功能 |
+|---|---|
+| Overview | 查看结果、失败原因、速度和成本 |
+| Logs | 查看每次已完成的运行，按验证码和结果筛选 |
+| Challenges | 开关每种验证码，并为其选择模型 |
+| Models | 保存提供商密钥，加载模型列表，设置默认模型 |
+| Proxy | 设置并测试代理，供未自带代理的任务使用 |
+| API keys | 创建和删除密钥，也可要求本机请求携带密钥 |
+| Account | 修改用户名和密码 |
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/logs-dark.webp" /><img src="site/public/panel/logs-light.webp" alt="已完成运行的日志" width="49%" /></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="每种验证码都有一个开关" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/models-dark.webp" /><img src="site/public/panel/models-light.webp" alt="Models 页面：默认模型和每个提供商的密钥" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="Challenges 页面：每种验证码都有一个开关" width="49%" /></picture>
 
-截图使用示例数据，不是基准测试结果。
+截图使用示例数据，不是基准测试结果。[进一步了解面板](https://captain.udp.re/zh-cn/guides/panel/)
+
+## API
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| `POST` | `/v1/tasks` | 创建任务。`?wait=60` 会等待任务完成，最多 60 秒 |
+| `GET` | `/v1/tasks/:id` | 查询状态和结果 |
+| `DELETE` | `/v1/tasks/:id` | 取消排队中的任务 |
+| `GET` | `/v1/runs/:id` | 读取已完成任务的完整记录 |
+| `POST` | `/v1/verify` | 向目标站点校验 reCAPTCHA token |
+| `GET` | `/v1/stats` | 历史运行的汇总 |
+| `GET` | `/v1/health` | 检查服务是否在运行 |
+
+`type` 选择服务，每个服务有自己的字段：
+
+| `type` | 必填字段 | token |
+|---|---|---|
+| [`recaptcha-v2`](https://captain.udp.re/zh-cn/captchas/recaptcha-v2/) | `siteKey`、`domain` | reCAPTCHA 响应 |
+| [`geetest-v4-slider`](https://captain.udp.re/zh-cn/captchas/geetest-v4-slider/) | `captchaId`、`domain` | 包含 GeeTest 校验所需值的 JSON |
+| [`cloudflare`](https://captain.udp.re/zh-cn/captchas/cloudflare/) | `url` | `cf_clearance` cookie 的值 |
+
+三者都支持 `proxy`。前两者还支持 `verifyEndpoint`：Captain 会先向目标站点校验 token，再返回结果。[API 参考](https://captain.udp.re/zh-cn/guides/api/)
 
 ## 模型
 
-Captain 支持能接收图片的决策模型，可通过 OpenRouter、Liquid API 或[本机上的开放权重](https://captain.udp.re/zh-cn/guides/models/#在本机运行开放权重)使用。以下是 OpenRouter 上每个模型 25 次 reCAPTCHA 实时测试中的最佳结果：
+Captain 支持能接收图片的决策模型，可通过 OpenRouter、Liquid API 或[本机上的开放权重](https://captain.udp.re/zh-cn/guides/models/#在本机运行开放权重)使用。面板会从提供商加载模型列表，每种验证码都可以使用不同的模型。
+
+以下是 OpenRouter 上每个模型 25 次 reCAPTCHA 实时测试中的最佳结果：
 
 | 模型 | 服务器接受 | 每千次成本 |
 |---|:-:|:-:|
@@ -119,14 +134,82 @@ Captain 支持能接收图片的决策模型，可通过 OpenRouter、Liquid API
 
 [全部模型测试结果](https://captain.udp.re/zh-cn/models/)
 
+## 命令
+
+| 命令 | 作用 |
+|---|---|
+| `captain start` | 运行 API |
+| `captain password` | 重新生成随机的面板密码 |
+| `captain update` | 安装最新版本 |
+| `captain autoupdate off` | 关闭自动更新（默认开启），用 `on` 重新开启 |
+| `captain version` | 显示已安装的版本 |
+
+运行期间，Captain 每 6 小时检查一次更新，并且只在空闲 10 分钟后重启。每次更新都会构建新镜像，设置和运行记录会保留。
+
+设置写在 `~/.captain/.env` 中，全部选项见[配置](https://captain.udp.re/zh-cn/guides/configuration/)。
+
+要移除 Captain，请在 Docker 中删除 `captain-app` 镜像，删除 `~/.captain` 文件夹，并从 `PATH` 中去掉 `~/.captain/bin`。
+
+## 从本仓库运行
+
+### 使用 Docker Compose
+
+在仓库副本中创建 `.env` 文件：
+
+```ini
+# 任意足够长的随机字符串，例如 openssl rand -hex 24 的输出
+CAPTAIN_API_TOKEN=...
+
+OPENROUTER_API_KEY=sk-or-...
+CAPTAIN_MODEL_URL=https://openrouter.ai
+CAPTAIN_MODEL=liquid/d1.3
+```
+
+然后构建并启动容器：
+
+```sh
+npm run install:service
+```
+
+请求需要带上 `Authorization: Bearer <token>`。面板的登录信息可用 `docker compose logs solver` 查看。[Docker Compose 指南](https://captain.udp.re/zh-cn/start/docker/)
+
+### 使用 Node.js
+
+需要 Node.js 22 或更新版本。使用同样的 `.env` 文件，其中 `CAPTAIN_API_TOKEN` 可以省略：
+
+```sh
+npm install
+npx patchright install chromium
+npm run build:panel
+npm run build
+node --env-file=.env dist/apps/api.js
+```
+
+## 开发
+
+| 目录 | 内容 |
+|---|---|
+| `src/core/` | 队列、HTTP API、浏览器、代理和模型客户端 |
+| `src/services/` | 每种验证码一个目录 |
+| `src/apps/` | API 服务器和命令行工具 |
+| `panel/` | Web 面板 |
+| `model/` | 开放权重的模型服务器 |
+| `site/` | 文档和安装程序 |
+
+```sh
+npm run check
+npm run build
+node --test "dist/**/*.test.js"
+```
+
+测试不需要浏览器或模型密钥。如何测试模型或添加验证码，见[参与贡献](https://captain.udp.re/zh-cn/project/contributing/)。
+
 ## 文档
 
-- [快速开始](https://captain.udp.re/zh-cn/start/quickstart/)
 - [工作原理](https://captain.udp.re/zh-cn/start/how-it-works/)
-- [API 参考](https://captain.udp.re/zh-cn/guides/api/)和[配置](https://captain.udp.re/zh-cn/guides/configuration/)
-- [故障排查](https://captain.udp.re/zh-cn/guides/troubleshooting/)
 - [安全](https://captain.udp.re/zh-cn/guides/security/)：对外开放 API 之前必读
-- [参与贡献](https://captain.udp.re/zh-cn/project/contributing/)：测试模型或添加验证码
+- [故障排查](https://captain.udp.re/zh-cn/guides/troubleshooting/)
+- [基准测试](https://captain.udp.re/zh-cn/project/benchmarks/)：测量方法
 - [实验日志](docs/results.md)（英文）：所有测量结果，包括失败情况
 
 ## 限制

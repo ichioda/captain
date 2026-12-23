@@ -2,9 +2,7 @@
 
 English · [简体中文](README.zh-CN.md) · [Documentation](https://captain.udp.re)
 
-Captain solves captchas in real browsers. You post a task to its HTTP API, Chromium opens the challenge, a decision model says what is in the picture, and you get the token back.
-
-It is a research project. Run it only against [systems you own or have permission to test](#responsible-use).
+Captain solves captchas in real browsers. You post a task to its HTTP API, Chromium opens the challenge, a decision model says what is in the picture, and you get the token back. It runs in Docker on your machine and comes with a web panel.
 
 | Captcha | Service | Accepted by the server | Median | Model cost per 1,000 |
 |---|---|:-:|:-:|:-:|
@@ -15,6 +13,10 @@ It is a research project. Run it only against [systems you own or have permissio
 reCAPTCHA and GeeTest ran on public demo pages with `d1.3-ultra`, 10 at a time in Docker, with one residential proxy per task. Cloudflare is only a first check: three tasks in a row on one public demo page, without a proxy. Another service, `geetest-v4-slider-analysis`, works from a saved image without a browser.
 
 ## Quick start
+
+You need [Docker](https://docs.docker.com/get-started/get-docker/), installed and running, and an [OpenRouter](https://openrouter.ai/settings/keys) key.
+
+### 1. Install
 
 **macOS and Linux**
 
@@ -28,17 +30,31 @@ curl -fsSL https://captain.udp.re/install.sh | sh
 irm https://captain.udp.re/install.ps1 | iex
 ```
 
-Captain runs in Docker, so have [Docker](https://docs.docker.com/get-started/get-docker/) installed and running first. The installer sets up Captain in `~/.captain`, builds its image, which takes a few minutes, and adds Node.js if you do not have version 22 or newer.
+The installer puts Captain in `~/.captain` and builds a Docker image of about 3 GB, which takes a few minutes. The `captain` command runs on Node.js, which is downloaded if you do not have version 22 or newer. At the end you get a username and password for the panel, shown only once.
 
-Open a new terminal and start the API:
+### 2. Start it
+
+Open a new terminal and run:
 
 ```sh
 captain start
 ```
 
-Then open http://127.0.0.1:8787/panel/, sign in with the username and password the installer showed you, and save your [OpenRouter](https://openrouter.ai/settings/keys) key on the Models page. You can watch the browsers at http://127.0.0.1:6080/vnc.html.
+| Address | What it is |
+|---|---|
+| http://127.0.0.1:8787/panel/ | The web panel |
+| http://127.0.0.1:8787/v1 | The HTTP API |
+| http://127.0.0.1:6080/vnc.html | A live view of the browsers |
 
-In a second terminal, solve GeeTest's public demo. On macOS and Linux:
+All three are reachable only from your machine.
+
+### 3. Add your model key
+
+Sign in to the panel and save your OpenRouter key on the **Models** page. `liquid/d1.3` is the default model.
+
+### 4. Solve a captcha
+
+This solves GeeTest's public demo. In a second terminal, on macOS and Linux:
 
 ```sh
 curl -s -X POST 'http://127.0.0.1:8787/v1/tasks?wait=60' \
@@ -62,53 +78,52 @@ The answer looks like this, with your token in it:
 
 If `status` is `pending`, the task is still running: ask again at `/v1/tasks/<id>`. For `fail` or `error`, see [Troubleshooting](https://captain.udp.re/guides/troubleshooting/).
 
-### Commands
-
-| Command | What it does |
-|---|---|
-| `captain start` | Runs the API |
-| `captain password` | Sets a new random panel password |
-| `captain update` | Installs the latest version |
-| `captain autoupdate off` | Stops automatic updates, which are on by default. `on` turns them back on |
-| `captain version` | Shows the installed version |
-
-While it runs, Captain checks for updates every 6 hours and restarts only after 10 idle minutes. To remove it, delete its `captain-app` images in Docker and the `~/.captain` folder, and take its `bin` folder out of your `PATH`.
-
-### With Docker Compose
-
-In a copy of this repository, create a `.env` file with your model settings and a random `CAPTAIN_API_TOKEN`, then run:
-
-```sh
-npm run install:service
-```
-
-Requests now need the header `Authorization: Bearer <token>`. You can watch the browsers at http://127.0.0.1:6080/vnc.html.
-
-### From source
-
-With Node.js 22 or newer and a `.env` file in your copy of this repository:
-
-```sh
-npm install
-npx patchright install chromium
-npm run build
-node --env-file=.env dist/apps/api.js
-```
-
 ## Web panel
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="Panel overview with the success count, runs over time and success by captcha" /></picture>
 
-Captain comes with a [web panel](https://captain.udp.re/guides/panel/). It shows results, speed and cost, keeps a log of every run, turns captchas on and off, picks a model for each one, sets a proxy and creates API keys.
+| Page | What you can do |
+|---|---|
+| Overview | See results, failure reasons, speed and cost |
+| Logs | Read every finished run and filter by captcha and result |
+| Challenges | Turn each captcha type on or off, and pick a model for it |
+| Models | Save provider keys, load their model lists and set the default model |
+| Proxy | Set and test the proxy for tasks that bring none of their own |
+| API keys | Create and delete keys, and require one on this machine too |
+| Account | Change the username and password |
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/logs-dark.webp" /><img src="site/public/panel/logs-light.webp" alt="Log of finished runs" width="49%" /></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="A switch for each captcha type" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/models-dark.webp" /><img src="site/public/panel/models-light.webp" alt="Models page with the default model and a key field for each provider" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="Challenges page with a switch for each captcha type" width="49%" /></picture>
 
-The screenshots show sample data, not benchmark results.
+The screenshots show sample data, not benchmark results. [More about the panel](https://captain.udp.re/guides/panel/)
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/v1/tasks` | Create a task. `?wait=60` holds the request until it finishes, for up to 60 seconds |
+| `GET` | `/v1/tasks/:id` | Read its status and result |
+| `DELETE` | `/v1/tasks/:id` | Cancel it while it is queued |
+| `GET` | `/v1/runs/:id` | Read the full record of a finished task |
+| `POST` | `/v1/verify` | Check a reCAPTCHA token against the target |
+| `GET` | `/v1/stats` | Totals over past runs |
+| `GET` | `/v1/health` | Check that the server is up |
+
+`type` picks the service, and each service has its own fields:
+
+| `type` | Required fields | Token |
+|---|---|---|
+| [`recaptcha-v2`](https://captain.udp.re/captchas/recaptcha-v2/) | `siteKey`, `domain` | The reCAPTCHA response |
+| [`geetest-v4-slider`](https://captain.udp.re/captchas/geetest-v4-slider/) | `captchaId`, `domain` | JSON with the values GeeTest checks |
+| [`cloudflare`](https://captain.udp.re/captchas/cloudflare/) | `url` | The `cf_clearance` cookie value |
+
+All three also take a `proxy`. The first two take a `verifyEndpoint`, where Captain checks the token with the target before it answers. [API reference](https://captain.udp.re/guides/api/)
 
 ## Models
 
-Captain works with decision models that accept images, through OpenRouter, Liquid's API or [open weights on your machine](https://captain.udp.re/guides/models/#run-open-weights-locally). These are the best results from 25 live reCAPTCHA tasks per model on OpenRouter:
+Captain works with decision models that accept images, through OpenRouter, Liquid's API or [open weights on your machine](https://captain.udp.re/guides/models/#run-open-weights-locally). In the panel, the model list loads from the provider, and each captcha can use its own model.
+
+These are the best results from 25 live reCAPTCHA tasks per model on OpenRouter:
 
 | Model | Accepted | Cost per 1,000 |
 |---|:-:|:-:|
@@ -119,14 +134,82 @@ Captain works with decision models that accept images, through OpenRouter, Liqui
 
 [All model results](https://captain.udp.re/models/)
 
+## Commands
+
+| Command | What it does |
+|---|---|
+| `captain start` | Runs the API |
+| `captain password` | Sets a new random panel password |
+| `captain update` | Installs the latest version |
+| `captain autoupdate off` | Stops automatic updates, which are on by default. `on` turns them back on |
+| `captain version` | Shows the installed version |
+
+While it runs, Captain checks for updates every 6 hours and restarts only after 10 idle minutes. Each update builds a new image, and your settings and run records are kept.
+
+Settings go in `~/.captain/.env`. [Configuration](https://captain.udp.re/guides/configuration/) lists them all.
+
+To remove Captain, delete its `captain-app` images in Docker and the `~/.captain` folder, and take `~/.captain/bin` out of your `PATH`.
+
+## Run from this repository
+
+### With Docker Compose
+
+Create a `.env` file in your copy of the repository:
+
+```ini
+# Any long random string, for example from: openssl rand -hex 24
+CAPTAIN_API_TOKEN=...
+
+OPENROUTER_API_KEY=sk-or-...
+CAPTAIN_MODEL_URL=https://openrouter.ai
+CAPTAIN_MODEL=liquid/d1.3
+```
+
+Then build and start the container:
+
+```sh
+npm run install:service
+```
+
+Requests need the header `Authorization: Bearer <token>`. The panel sign-in is in `docker compose logs solver`. [Docker Compose guide](https://captain.udp.re/start/docker/)
+
+### With Node.js
+
+You need Node.js 22 or newer. Use the same `.env` file, where `CAPTAIN_API_TOKEN` is optional:
+
+```sh
+npm install
+npx patchright install chromium
+npm run build:panel
+npm run build
+node --env-file=.env dist/apps/api.js
+```
+
+## Development
+
+| Folder | Contents |
+|---|---|
+| `src/core/` | Queue, HTTP API, browser, proxy and model client |
+| `src/services/` | One folder per captcha |
+| `src/apps/` | API server and command-line tools |
+| `panel/` | Web panel |
+| `model/` | Server for open weights |
+| `site/` | Documentation and installers |
+
+```sh
+npm run check
+npm run build
+node --test "dist/**/*.test.js"
+```
+
+The tests need neither a browser nor a model key. [Contributing](https://captain.udp.re/project/contributing/) explains how to benchmark a model or add a captcha.
+
 ## Documentation
 
-- [Quick start](https://captain.udp.re/start/quickstart/)
 - [How it works](https://captain.udp.re/start/how-it-works/)
-- [API reference](https://captain.udp.re/guides/api/) and [configuration](https://captain.udp.re/guides/configuration/)
-- [Troubleshooting](https://captain.udp.re/guides/troubleshooting/)
 - [Security](https://captain.udp.re/guides/security/): read this before you expose the API
-- [Contributing](https://captain.udp.re/project/contributing/): benchmark a model or add a captcha
+- [Troubleshooting](https://captain.udp.re/guides/troubleshooting/)
+- [Benchmarks](https://captain.udp.re/project/benchmarks/): how Captain was measured
 - [Lab log](docs/results.md): every measurement, including the failures
 
 ## Limits
