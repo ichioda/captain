@@ -2,7 +2,53 @@
 
 [English](README.md) · 简体中文 · [文档](https://captain.udp.re/zh-cn/)
 
-Captain 在真实浏览器中求解验证码。你向 HTTP API 提交任务，Chromium 打开题目，决策模型判断图中有什么，最后返回 token。它在你本机的 Docker 中运行，并自带 Web 面板。
+**可扩展、模块化的开源验证码求解服务。** 通过一个 HTTP API，在真实浏览器中求解 reCAPTCHA v2、GeeTest v4 和 Cloudflare 质询，决策模型由你选择。一条命令即可安装，并自带 Web 面板。
+
+## 安装
+
+**macOS 和 Linux**
+
+```sh
+curl -fsSL https://captain.udp.re/install.sh | sh
+```
+
+**Windows（PowerShell）**
+
+```powershell
+irm https://captain.udp.re/install.ps1 | iex
+```
+
+请先启动 [Docker](https://docs.docker.com/get-started/get-docker/)。安装后打开新的终端，运行 `captain start`，再按照[快速开始](#快速开始)求解第一个验证码。
+
+## Web 面板
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="Overview 页面：成功次数、运行趋势和各验证码的成功率" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/logs-dark.webp" /><img src="site/public/panel/logs-light.webp" alt="Logs 页面：每次运行一行" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="Challenges 页面：每种验证码的开关和模型" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/models-dark.webp" /><img src="site/public/panel/models-light.webp" alt="Models 页面：默认模型和每个提供商的密钥" width="49%" /></picture>
+
+| 页面 | 功能 |
+|---|---|
+| Overview | 查看结果、失败原因、速度和成本 |
+| Logs | 查看每次已完成的运行，按验证码和结果筛选 |
+| Challenges | 开关每种验证码，并为其选择模型 |
+| Models | 保存提供商密钥，加载模型列表，设置默认模型 |
+| Proxy | 设置并测试代理，供未自带代理的任务使用 |
+| API keys | 创建和删除密钥，也可要求本机请求携带密钥 |
+| Account | 修改用户名和密码 |
+
+截图使用示例数据，不是基准测试结果。[进一步了解面板](https://captain.udp.re/zh-cn/guides/panel/)
+
+## 为什么选择 Captain
+
+- **多种验证码，一个 API。** 所有验证码类型共用同一个接口、队列和结果格式，只有任务字段不同。
+- **为扩展而设计。** 一项设置即可控制同时求解的数量，超出的任务进入队列。每个任务都有独立的浏览器会话，并可使用自己的代理。
+- **模块化。** 每种验证码都是独立模块，共用一个精简的接口。可以关闭不需要的模块，也可以添加自己的模块。
+- **可配置。** 在面板中为每种验证码选择模型、设置代理、创建 API 密钥，无需重启。并发数、超时和求解参数通过环境变量设置。
+- **可衡量。** 每次运行都会记录结果、原因、耗时和模型成本。
+- **由你掌控。** Captain 自行部署，采用 Apache-2.0 许可证。
+
+## 支持的验证码
 
 | 验证码 | 服务 | 服务器接受 | 中位耗时 | 每千次模型成本 |
 |---|---|:-:|:-:|:-:|
@@ -18,19 +64,7 @@ reCAPTCHA 和 GeeTest 使用 `d1.3-ultra`，在公开演示页面上测试，Doc
 
 ### 1. 安装
 
-**macOS 和 Linux**
-
-```sh
-curl -fsSL https://captain.udp.re/install.sh | sh
-```
-
-**Windows（PowerShell）**
-
-```powershell
-irm https://captain.udp.re/install.ps1 | iex
-```
-
-安装程序把 Captain 安装到 `~/.captain`，并构建约 3 GB 的 Docker 镜像，需要几分钟。`captain` 命令依赖 Node.js，如果没有 22 或更新版本，会自动下载。安装结束时会显示面板的用户名和密码，只显示一次。
+运行适合你系统的[安装命令](#安装)。安装程序把 Captain 安装到 `~/.captain`，并构建约 3 GB 的 Docker 镜像，需要几分钟。`captain` 命令依赖 Node.js，如果没有 22 或更新版本，会自动下载。安装结束时会显示面板的用户名和密码，只显示一次。
 
 ### 2. 启动
 
@@ -78,25 +112,6 @@ Invoke-RestMethod -Method Post 'http://127.0.0.1:8787/v1/tasks?wait=60' `
 
 如果 `status` 是 `pending`，说明任务仍在运行，请稍后查询 `/v1/tasks/<id>`。如果是 `fail` 或 `error`，请参阅[故障排查](https://captain.udp.re/zh-cn/guides/troubleshooting/)。
 
-## Web 面板
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="面板首页：成功次数、运行趋势和各验证码的成功率" /></picture>
-
-| 页面 | 功能 |
-|---|---|
-| Overview | 查看结果、失败原因、速度和成本 |
-| Logs | 查看每次已完成的运行，按验证码和结果筛选 |
-| Challenges | 开关每种验证码，并为其选择模型 |
-| Models | 保存提供商密钥，加载模型列表，设置默认模型 |
-| Proxy | 设置并测试代理，供未自带代理的任务使用 |
-| API keys | 创建和删除密钥，也可要求本机请求携带密钥 |
-| Account | 修改用户名和密码 |
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/models-dark.webp" /><img src="site/public/panel/models-light.webp" alt="Models 页面：默认模型和每个提供商的密钥" width="49%" /></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="Challenges 页面：每种验证码都有一个开关" width="49%" /></picture>
-
-截图使用示例数据，不是基准测试结果。[进一步了解面板](https://captain.udp.re/zh-cn/guides/panel/)
-
 ## API
 
 | 方法 | 路径 | 用途 |
@@ -133,6 +148,18 @@ Captain 支持能接收图片的决策模型，可通过 OpenRouter、Liquid API
 | `typesafe/jev-1.14` | 24/25 | $0.33 |
 
 [全部模型测试结果](https://captain.udp.re/zh-cn/models/)
+
+## 扩展
+
+默认情况下，Captain 一次求解一个验证码。要提高上限，请在 `~/.captain/.env` 中加入下面这一行，然后重启 Captain：
+
+```ini
+CAPTAIN_BROWSER_CONCURRENCY=10
+```
+
+所有浏览器会话共用一个 Chromium，其余任务在队列中最多等待 5 分钟。上面的基准测试在一个容器中同时运行 10 个任务。如果内存或 CPU 不足，请调低这个数字。
+
+单台机器不够用时，可以在多台机器上运行 Captain，并把新任务分配给它们。每台机器有各自的队列和结果，因此要向创建任务的那台机器查询结果。
 
 ## 命令
 
@@ -190,7 +217,7 @@ node --env-file=.env dist/apps/api.js
 | 目录 | 内容 |
 |---|---|
 | `src/core/` | 队列、HTTP API、浏览器、代理和模型客户端 |
-| `src/services/` | 每种验证码一个目录 |
+| `src/services/` | 每种验证码一个模块 |
 | `src/apps/` | API 服务器和命令行工具 |
 | `panel/` | Web 面板 |
 | `model/` | 开放权重的模型服务器 |
@@ -202,7 +229,9 @@ npm run build
 node --test "dist/**/*.test.js"
 ```
 
-测试不需要浏览器或模型密钥。如何测试模型或添加验证码，见[参与贡献](https://captain.udp.re/zh-cn/project/contributing/)。
+测试不需要浏览器或模型密钥。
+
+要支持新的验证码，只需编写一个包含 id、输入 schema 和 `run()` 函数的模块，并在 `src/services/index.ts` 中列出。队列、API、日志和面板会自动使用它。具体步骤和模型测试方法见[参与贡献](https://captain.udp.re/zh-cn/project/contributing/)。
 
 ## 文档
 

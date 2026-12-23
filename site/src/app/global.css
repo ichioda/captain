@@ -79,6 +79,9 @@ h1, h2, h3, h4, .wordmark { font-family: 'Gabarito Variable', var(--font-sans); 
 }
 .prose td img { margin-inline-end: 0.4em; }
 .prose .shot { border: 1px solid var(--color-fd-border); border-radius: 0.75rem; }
+.shots { display: grid; gap: 1rem; }
+.shots .shot { width: 100%; height: auto; margin: 0; }
+@media (min-width: 48rem) { .shots { grid-template-columns: 1fr 1fr; } }
 .prose td:first-child code { white-space: nowrap; }
 @media (min-width: 48rem) {
   /* Same columns in every table of the configuration page. */

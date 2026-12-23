@@ -11,7 +11,7 @@ import { Provider } from './Provider';
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   title: { default: NAME, template: `%s | ${NAME}` },
-  description: 'Solve captchas in real browsers through one HTTP API, with the decision model of your choice.',
+  description: 'A scalable, modular and open-source captcha solving service: one HTTP API for reCAPTCHA v2, GeeTest v4 and Cloudflare challenges.',
   icons: '/captain.png',
   openGraph: { siteName: NAME, images: '/og.png' },
   twitter: { card: 'summary_large_image', images: '/og.png' },

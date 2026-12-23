@@ -1,8 +1,55 @@
 ---
 title: Captain
-description: 通过一个 HTTP API 在真实浏览器中求解验证码，决策模型由你选择。
+description: '可扩展、模块化的开源验证码求解服务：用一个 HTTP API 求解 reCAPTCHA v2、GeeTest v4 和 Cloudflare 质询。'
 ---
 
+## 安装
+
+**macOS 和 Linux**
+
+```sh
+curl -fsSL https://captain.udp.re/install.sh | sh
+```
+
+**Windows（PowerShell）**
+
+```powershell
+irm https://captain.udp.re/install.ps1 | iex
+```
+
+请先启动 [Docker](https://docs.docker.com/get-started/get-docker/)。安装后打开新的终端，运行 `captain start`，再按照[快速开始](/zh-cn/start/quickstart/)求解第一个验证码。
+
+## Web 面板
+
+查看结果和成本、每次运行的日志，为每种验证码选择模型，并管理密钥和代理。截图使用示例数据。[进一步了解面板](/zh-cn/guides/panel/)
+
+<div className="shots">
+<div>
+	<img className="shot dark:hidden" src="/panel/overview-light.webp" alt="Overview 页面：成功次数、运行趋势和各验证码的成功率" width="1920" height="1200" />
+	<img className="shot hidden dark:block" src="/panel/overview-dark.webp" alt="Overview 页面：成功次数、运行趋势和各验证码的成功率" width="1920" height="1200" />
+</div>
+<div>
+	<img className="shot dark:hidden" src="/panel/logs-light.webp" alt="Logs 页面：每次运行一行" width="1920" height="1200" />
+	<img className="shot hidden dark:block" src="/panel/logs-dark.webp" alt="Logs 页面：每次运行一行" width="1920" height="1200" />
+</div>
+<div>
+	<img className="shot dark:hidden" src="/panel/challenges-light.webp" alt="Challenges 页面：每种验证码的开关和模型" width="1920" height="1200" />
+	<img className="shot hidden dark:block" src="/panel/challenges-dark.webp" alt="Challenges 页面：每种验证码的开关和模型" width="1920" height="1200" />
+</div>
+<div>
+	<img className="shot dark:hidden" src="/panel/models-light.webp" alt="Models 页面：默认模型和每个提供商的密钥" width="1920" height="1200" />
+	<img className="shot hidden dark:block" src="/panel/models-dark.webp" alt="Models 页面：默认模型和每个提供商的密钥" width="1920" height="1200" />
+</div>
+</div>
+
+## 为什么选择 Captain
+
+- **多种验证码，一个 API。** 所有验证码类型共用同一个接口、队列和结果格式，只有任务字段不同。
+- **为扩展而设计。** 一项设置即可控制同时求解的数量，超出的任务进入队列。每个任务都有独立的浏览器会话，并可使用自己的代理。
+- **模块化。** 每种验证码都是独立模块，共用一个精简的接口。可以关闭不需要的模块，也可以添加自己的模块。
+- **可配置。** 在面板中为每种验证码选择模型、设置代理、创建 API 密钥，无需重启。并发数、超时和求解参数通过环境变量设置。
+- **可衡量。** 每次运行都会记录结果、原因、耗时和模型成本。
+- **由你掌控。** Captain 自行部署，采用 Apache-2.0 许可证。
 
 ## 支持的验证码
 

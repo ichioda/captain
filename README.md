@@ -2,7 +2,53 @@
 
 English · [简体中文](README.zh-CN.md) · [Documentation](https://captain.udp.re)
 
-Captain solves captchas in real browsers. You post a task to its HTTP API, Chromium opens the challenge, a decision model says what is in the picture, and you get the token back. It runs in Docker on your machine and comes with a web panel.
+**A scalable, modular and open-source captcha solving service.** One HTTP API solves reCAPTCHA v2, GeeTest v4 and Cloudflare challenges in real browsers, with the decision model you choose. It installs with one command and comes with a web panel.
+
+## Install
+
+**macOS and Linux**
+
+```sh
+curl -fsSL https://captain.udp.re/install.sh | sh
+```
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://captain.udp.re/install.ps1 | iex
+```
+
+Have [Docker](https://docs.docker.com/get-started/get-docker/) running first. Then open a new terminal, run `captain start`, and follow the [quick start](#quick-start) to solve your first captcha.
+
+## Web panel
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="Overview page with the success count, runs over time and success by captcha" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/logs-dark.webp" /><img src="site/public/panel/logs-light.webp" alt="Logs page with one row per run" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="Challenges page with a switch and a model for each captcha type" width="49%" /></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/models-dark.webp" /><img src="site/public/panel/models-light.webp" alt="Models page with the default model and a key field for each provider" width="49%" /></picture>
+
+| Page | What you can do |
+|---|---|
+| Overview | See results, failure reasons, speed and cost |
+| Logs | Read every finished run and filter by captcha and result |
+| Challenges | Turn each captcha type on or off, and pick a model for it |
+| Models | Save provider keys, load their model lists and set the default model |
+| Proxy | Set and test the proxy for tasks that bring none of their own |
+| API keys | Create and delete keys, and require one on this machine too |
+| Account | Change the username and password |
+
+The screenshots show sample data, not benchmark results. [More about the panel](https://captain.udp.re/guides/panel/)
+
+## Why Captain
+
+- **Many challenges, one API.** Every captcha type uses the same endpoint, queue and result format. Only the task fields differ.
+- **Built to scale.** One setting controls how many captchas are solved at once. Tasks beyond that wait in a queue, and each one gets its own browser session and can use its own proxy.
+- **Modular.** Each captcha is a separate module behind one small interface. Turn off the ones you do not need, or add your own.
+- **Configurable.** Pick a model for each captcha, set proxies and create API keys in the panel, without a restart. Concurrency, timeouts and solver settings are environment variables.
+- **Measurable.** Every run is logged with its result, reason, duration and model cost.
+- **Yours to run.** Captain is self-hosted and licensed under Apache-2.0.
+
+## Supported challenges
 
 | Captcha | Service | Accepted by the server | Median | Model cost per 1,000 |
 |---|---|:-:|:-:|:-:|
@@ -18,19 +64,7 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/), installed an
 
 ### 1. Install
 
-**macOS and Linux**
-
-```sh
-curl -fsSL https://captain.udp.re/install.sh | sh
-```
-
-**Windows (PowerShell)**
-
-```powershell
-irm https://captain.udp.re/install.ps1 | iex
-```
-
-The installer puts Captain in `~/.captain` and builds a Docker image of about 3 GB, which takes a few minutes. The `captain` command runs on Node.js, which is downloaded if you do not have version 22 or newer. At the end you get a username and password for the panel, shown only once.
+Run the [install command](#install) for your system. The installer puts Captain in `~/.captain` and builds a Docker image of about 3 GB, which takes a few minutes. The `captain` command runs on Node.js, which is downloaded if you do not have version 22 or newer. At the end you get a username and password for the panel, shown only once.
 
 ### 2. Start it
 
@@ -78,25 +112,6 @@ The answer looks like this, with your token in it:
 
 If `status` is `pending`, the task is still running: ask again at `/v1/tasks/<id>`. For `fail` or `error`, see [Troubleshooting](https://captain.udp.re/guides/troubleshooting/).
 
-## Web panel
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="Panel overview with the success count, runs over time and success by captcha" /></picture>
-
-| Page | What you can do |
-|---|---|
-| Overview | See results, failure reasons, speed and cost |
-| Logs | Read every finished run and filter by captcha and result |
-| Challenges | Turn each captcha type on or off, and pick a model for it |
-| Models | Save provider keys, load their model lists and set the default model |
-| Proxy | Set and test the proxy for tasks that bring none of their own |
-| API keys | Create and delete keys, and require one on this machine too |
-| Account | Change the username and password |
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/models-dark.webp" /><img src="site/public/panel/models-light.webp" alt="Models page with the default model and a key field for each provider" width="49%" /></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="Challenges page with a switch for each captcha type" width="49%" /></picture>
-
-The screenshots show sample data, not benchmark results. [More about the panel](https://captain.udp.re/guides/panel/)
-
 ## API
 
 | Method | Path | Purpose |
@@ -133,6 +148,18 @@ These are the best results from 25 live reCAPTCHA tasks per model on OpenRouter:
 | `typesafe/jev-1.14` | 24 of 25 | $0.33 |
 
 [All model results](https://captain.udp.re/models/)
+
+## Scale it
+
+Captain solves one captcha at a time until you raise the limit. Add this line to `~/.captain/.env`, then restart Captain:
+
+```ini
+CAPTAIN_BROWSER_CONCURRENCY=10
+```
+
+The browser sessions share one Chromium, and further tasks wait in the queue for up to 5 minutes. The benchmarks above ran 10 tasks at a time in one container. Lower the number if the machine runs short of memory or CPU.
+
+To grow past one machine, run Captain on several and spread new tasks between them. Each one keeps its own queue and results, so read a task from the machine that created it.
 
 ## Commands
 
@@ -190,7 +217,7 @@ node --env-file=.env dist/apps/api.js
 | Folder | Contents |
 |---|---|
 | `src/core/` | Queue, HTTP API, browser, proxy and model client |
-| `src/services/` | One folder per captcha |
+| `src/services/` | One module per captcha |
 | `src/apps/` | API server and command-line tools |
 | `panel/` | Web panel |
 | `model/` | Server for open weights |
@@ -202,7 +229,9 @@ npm run build
 node --test "dist/**/*.test.js"
 ```
 
-The tests need neither a browser nor a model key. [Contributing](https://captain.udp.re/project/contributing/) explains how to benchmark a model or add a captcha.
+The tests need neither a browser nor a model key.
+
+To support another captcha, write a module with an id, an input schema and a `run()` function, then list it in `src/services/index.ts`. The queue, API, logs and panel pick it up from there. [Contributing](https://captain.udp.re/project/contributing/) has the steps, and explains how to benchmark a model.
 
 ## Documentation
 

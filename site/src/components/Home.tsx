@@ -10,12 +10,12 @@ import { components } from './mdx';
 
 const TEXT = {
   en: {
-    tagline: 'Post a task, get a token. Real browsers do the clicking, and a decision model only has to answer “yes or no?” and “where?”.',
+    tagline: 'A scalable, modular and open-source captcha solving service. Send every challenge to one API, choose the model for each, and raise the number of parallel browsers as you grow.',
     start: 'Solve your first captcha', github: 'View on GitHub', docs: 'Documentation', to: '/start/quickstart/',
     art: 'An orca girl in a captain\'s coat floats on a calm sea while an orca swims beneath her',
   },
   'zh-cn': {
-    tagline: "提交任务，拿到 token。真实浏览器负责点击，决策模型只需回答“是还是否”和“在哪里”。",
+    tagline: '可扩展、模块化的开源验证码求解服务。所有验证码都提交到同一个 API，可为每种验证码选择模型，并随需求增加并行的浏览器数量。',
     start: "求解第一个验证码", github: "在 GitHub 上查看", docs: '文档', to: '/zh-cn/start/quickstart/',
     art: '身穿船长大衣的虎鲸少女漂浮在平静的海面上，一头虎鲸从她身下游过',
   },
