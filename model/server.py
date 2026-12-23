@@ -90,6 +90,11 @@ def health():
     return {'model': MODEL_ID, 'device': DEVICE, 'dtype': str(DTYPE), 'loaded': model is not None}
 
 
+@app.get('/api/v1/models')
+def models():
+    return {'data': [{'id': MODEL_ID}]}
+
+
 @app.post('/api/v1/decisions')
 def decisions(req: DecisionsRequest):
     state, images = split_state(req.state)

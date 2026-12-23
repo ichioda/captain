@@ -14,6 +14,8 @@ import { z } from 'zod';
 import type { Service, ServiceOutcome } from './contract.js';
 import { createApp } from './http.js';
 import { createPanel } from './panel.js';
+import { decide, noul } from './model/decisions.js';
+import { parseModels, targetFor } from './model/providers.js';
 import { openSettings } from './settings.js';
 import { createTaskStore } from './tasks.js';
 
@@ -46,7 +48,7 @@ function harness(t: TestContext, requireAuth = false) {
   let clock = Date.now();
   const panel = createPanel({
     settings, store, services, recordFiles: [recordFile], assetsDir: dir,
-    keysAlwaysRequired: requireAuth, modelId: 'm', now: () => clock
+    keysAlwaysRequired: requireAuth, now: () => clock
   });
   const app = createApp({ services, store, settings, panel, requireAuth, token: requireAuth ? 'env-token' : undefined });
   t.after(async () => {
@@ -264,4 +266,93 @@ test('a settings file that is not valid stops the server', (t) => {
   const h = harness(t);
   writeFileSync(h.settingsFile, '{"requireKey":"yes"}');
   assert.throws(() => openSettings(h.settingsFile), /not valid/);
+});
+
+test('model lists keep pinned decision models that read images', () => {
+  const entry = (id: string, more: object = {}) => ({
+    id, endpoints: ['/api/v1/decisions'], architecture: { input_modalities: ['text', 'image'] }, pricing: { prompt: '0.000000042' }, ...more
+  });
+  assert.deepEqual(
+    parseModels({ data: [
+      entry('z/ok'), entry('~z/ok-latest'), entry('z/chat', { endpoints: ['/api/v1/chat/completions'] }),
+      entry('z/text', { architecture: { input_modalities: ['text'] } }), null, {}
+    ] }),
+    [{ id: 'z/ok', price: 0.042 }]
+  );
+  assert.deepEqual(parseModels({ models: [{ name: 'd1.3', input_modalities: ['text', 'image'] }, { name: 'x', input_modalities: ['text'] }] }), [{ id: 'd1.3', price: null }]);
+  assert.deepEqual(parseModels('nonsense'), []);
+});
+
+test('each service calls its own model, with a key the panel never shows', async (t) => {
+  const seen: { url?: string; auth?: string; model?: string }[] = [];
+  const server = http.createServer((req, res) => {
+    let text = '';
+    req.on('data', (chunk) => { text += chunk; });
+    req.on('end', () => {
+      const auth = req.headers.authorization;
+      if (req.method === 'POST') seen.push({ url: req.url, auth, model: JSON.parse(text).model });
+      res.statusCode = auth === 'Bearer good-key-123' ? 200 : 401;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(req.method === 'POST' ? '{"answers":{"q":{"noul":1}},"usage":{}}' : '{"data":[{"id":"one"},{"id":"two"}]}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'captain-models-test-'));
+  const settings = openSettings(path.join(dir, 'panel.json'));
+  const credentials = settings.resetCredentials();
+  const make = (id: string, model: boolean): Service => ({
+    id, kind: 'solve', requires: { browser: false, model }, input: z.object({}).strict(),
+    async run(): Promise<ServiceOutcome> {
+      const { usage } = await decide({ images: [], questions: { q: noul('?') }, attempts: 1 });
+      return { status: 'success', token: 't', usage, detail: { note: 'good-key-123' } };
+    }
+  });
+  const services = [make('a', true), make('b', true), make('c', false)];
+  const store = createTaskStore({
+    services, recordPathFor: () => path.join(dir, 'runs.jsonl'), closeTimeoutMs: 50, analyzeConcurrency: 2,
+    modelFor: (service) => targetFor(settings, service.id)
+  });
+  t.after(async () => { await store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const panel = createPanel({ settings, store, services, recordFiles: [], assetsDir: dir, keysAlwaysRequired: false });
+  const app = createApp({ services, store, settings, panel, requireAuth: false });
+  let cookie = '';
+  const call = async (method: string, route: string, body?: unknown) => {
+    const res = await app.request('/panel/api' + route, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'X-Captain-Panel': '1', Cookie: cookie } });
+    cookie = res.headers.get('Set-Cookie')?.split(';')[0] ?? cookie;
+    return { status: res.status, text: await res.text() };
+  };
+
+  assert.equal((await call('GET', '/models')).status, 401);
+  await call('POST', '/login', credentials);
+  assert.equal((await call('PUT', '/models/custom', { url: 'file:///etc' })).status, 400);
+  assert.equal((await call('PUT', '/models/liquid', { url })).status, 400);
+  assert.equal((await call('PUT', '/models/custom', { url, key: 'wrong-key' })).status, 400, 'a refused key is not saved');
+  assert.equal((await call('PUT', '/models/custom', { url, key: 'good-key-123' })).status, 200);
+  assert.equal((await call('PUT', '/models/custom', { url: 'http://127.0.0.1:9' })).status, 400, 'a key does not follow to another server');
+  assert.deepEqual(JSON.parse((await call('GET', '/models/custom/list')).text).map((m: { id: string }) => m.id), ['one', 'two']);
+  assert.equal((await call('GET', '/models/nope/list')).status, 404);
+
+  assert.equal((await call('PUT', '/models/default', { provider: 'custom', model: 'x-latest' })).status, 400);
+  await call('PUT', '/models/default', { provider: 'custom', model: 'one' });
+  assert.equal((await call('PUT', '/services/b', { choice: { provider: 'custom', model: 'two' } })).status, 204);
+  assert.equal((await call('PUT', '/services/c', { choice: { provider: 'custom', model: 'two' } })).status, 400);
+
+  const [a, b] = await Promise.all(['a', 'b'].map((id) => store.wait(store.create(id, {}).id, 5000)));
+  assert.deepEqual([a.status, b.status], ['success', 'success']);
+  assert.deepEqual(seen.map(({ model }) => model).sort(), ['one', 'two'], 'at the same time, without mixing');
+  assert.deepEqual([store.record(a.id).model, store.record(b.id).model], ['one', 'two']);
+  assert.ok(seen.every(({ auth }) => auth === 'Bearer good-key-123'));
+
+  settings.setModel({ keys: { openrouter: '', liquid: '', custom: '' }, customUrl: '' });
+  const c = await store.wait(store.create('a', {}).id, 5000);
+  assert.deepEqual([c.status, c.reason], ['error', 'internal'], 'fails at the call, not before the service runs');
+  assert.match(JSON.stringify(store.record(c.id)), /no address/);
+
+  await call('PUT', '/services/b', { choice: null });
+  assert.equal(targetFor(settings, 'b').model, 'one');
+  const shown = (await call('GET', '/models')).text + (await call('GET', '/services')).text + readFileSync(path.join(dir, 'runs.jsonl'), 'utf8');
+  assert.ok(!shown.includes('good-key-123'), 'neither the panel nor a record holds the key');
 });

@@ -3,7 +3,7 @@ title: Quick start
 description: Install Captain, start the API and solve a demo captcha.
 ---
 
-This page runs Captain directly on your machine. To run it in a container instead, see [Docker](/start/docker/).
+The installer runs Captain in Docker, with its browsers inside the container. You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows and macOS, or [Docker Engine](https://docs.docker.com/engine/install/) on Linux, and it has to be running.
 
 ## 1. Install
 
@@ -19,23 +19,9 @@ curl -fsSL https://captain.udp.re/install.sh | sh
 irm https://captain.udp.re/install.ps1 | iex
 ```
 
-The installer needs no administrator rights. It downloads Captain and Chromium, and Node.js if you do not have version 22 or newer. Everything except the browser goes into `~/.captain`. It also adds the `captain` command to your `PATH`.
+The installer needs no administrator rights of its own. It downloads Captain into `~/.captain`, builds a Docker image of about 3 GB, which takes a few minutes, and adds the `captain` command to your `PATH`. That command runs on Node.js, which is downloaded if you do not have version 22 or newer.
 
-Captain needs `openssl` to create a local certificate. macOS and most Linux systems have it. On Windows, the copy that ships with Git works, and the installer tells you if none is found.
-
-## 2. Add your model key
-
-Open `~/.captain/.env` and fill in your [OpenRouter](https://openrouter.ai) key:
-
-```ini
-OPENROUTER_API_KEY=sk-or-...
-CAPTAIN_MODEL_URL=https://openrouter.ai
-CAPTAIN_MODEL=liquid/d1.3
-```
-
-[Choose a model](/guides/models/) covers the other options.
-
-## 3. Start the API
+## 2. Start Captain
 
 Open a new terminal and run:
 
@@ -43,19 +29,21 @@ Open a new terminal and run:
 captain start
 ```
 
-In a second terminal, check that the server is up:
+## 3. Add your model key
+
+Open the [web panel](/guides/panel/) at http://127.0.0.1:8787/panel/ and sign in with the username and password the installer showed you.
+
+On the **Models** page, save your [OpenRouter](https://openrouter.ai/settings/keys) key. The models load by themselves, and `liquid/d1.3` is the default. [Choose a model](/guides/models/) covers the other options.
+
+To check that Captain is ready, run this in a second terminal. `model.configured` should be `true`:
 
 ```sh
 curl -s http://127.0.0.1:8787/v1/health
 ```
 
-`model.configured` should be `true`. If it is `false`, the key for your model host is missing.
-
-The [web panel](/guides/panel/) is at http://127.0.0.1:8787/panel/. Sign in with the username and password the installer showed you.
-
 ## 4. Solve a captcha
 
-This task solves the slide puzzle on GeeTest's public demo. A browser window opens while it runs.
+This task solves the slide puzzle on GeeTest's public demo. You can watch the browser at http://127.0.0.1:6080/vnc.html while it runs.
 
 ```sh
 curl -s -X POST 'http://127.0.0.1:8787/v1/tasks?wait=60' \
@@ -94,10 +82,10 @@ Captain checks for a new version when it starts and every 6 hours while it runs.
 | Set a new panel password | `captain password` |
 | Show the installed version | `captain version` |
 
-To remove Captain, delete `~/.captain` and take its `bin` folder out of your `PATH`.
+Each update builds a new image, so it takes a few minutes. To remove Captain, delete its `captain-app` images in Docker and the `~/.captain` folder, and take `~/.captain/bin` out of your `PATH`.
 
 ## Next steps
 
 - [How it works](/start/how-it-works/): what happened between the task and the token.
 - [reCAPTCHA v2](/captchas/recaptcha-v2/) and [GeeTest v4 slide](/captchas/geetest-v4-slider/): the fields each captcha takes.
-- [Docker](/start/docker/): run several browsers at once.
+- [Docker Compose](/start/docker/): build the container from source.

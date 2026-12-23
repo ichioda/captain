@@ -3,7 +3,19 @@ title: 选择模型
 description: 让 Captain 连接 OpenRouter、Liquid API 或本机上的开放权重。
 ---
 
-Captain 需要一个能接收图片的决策模型，由两个变量选择：
+Captain 需要一个能接收图片的决策模型。
+
+## 在面板中选择
+
+1. 在 **Models** 页面保存 OpenRouter 或 Liquid 的密钥，或填写自己服务器的地址。保存前，Captain 会向服务方验证密钥。
+2. 选择默认模型。列表来自服务方，只显示能读取图片的决策模型。要使用列表中没有的 id，请完整输入。
+3. 如需为某种验证码使用其他模型，请在 **Challenges** 页面选择。
+
+修改对新任务生效，不需要重启。运行记录会显示每个任务使用的模型。
+
+## 使用环境变量
+
+面板中保存的设置优先于这些变量：
 
 | 服务方 | `CAPTAIN_MODEL_URL` | `CAPTAIN_MODEL` 示例 | 密钥 |
 |---|---|---|---|
@@ -59,7 +71,7 @@ curl -s 'https://openrouter.ai/api/v1/models?output_modalities=decisions&input_m
 
 ## 使用其他服务
 
-任何其他 URL 都会被视为支持 [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions-v1) 的服务。Captain 会发送不带密钥的 `POST /api/v1/decisions`。
+任何其他 URL 都会被视为支持 [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions-v1) 的服务。Captain 会发送 `POST /api/v1/decisions`，只有在 Models 页面保存了密钥时才会附带密钥。如果服务支持 `GET /api/v1/models`，模型列表也会自动加载。
 
 对所有 Decisions API 服务，Captain 会：
 

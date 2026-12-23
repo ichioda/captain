@@ -28,15 +28,15 @@ curl -fsSL https://captain.udp.re/install.sh | sh
 irm https://captain.udp.re/install.ps1 | iex
 ```
 
-The installer needs no administrator rights. It sets up Captain in `~/.captain`, downloads Chromium, and adds Node.js if you do not have version 22 or newer.
+Captain runs in Docker, so have [Docker](https://docs.docker.com/get-started/get-docker/) installed and running first. The installer sets up Captain in `~/.captain`, builds its image, which takes a few minutes, and adds Node.js if you do not have version 22 or newer.
 
-Add your [OpenRouter](https://openrouter.ai) key to `~/.captain/.env`, open a new terminal and start the API:
+Open a new terminal and start the API:
 
 ```sh
 captain start
 ```
 
-Then open http://127.0.0.1:8787/panel/ and sign in with the username and password the installer showed you.
+Then open http://127.0.0.1:8787/panel/, sign in with the username and password the installer showed you, and save your [OpenRouter](https://openrouter.ai/settings/keys) key on the Models page. You can watch the browsers at http://127.0.0.1:6080/vnc.html.
 
 In a second terminal, solve GeeTest's public demo. On macOS and Linux:
 
@@ -72,9 +72,9 @@ If `status` is `pending`, the task is still running: ask again at `/v1/tasks/<id
 | `captain autoupdate off` | Stops automatic updates, which are on by default. `on` turns them back on |
 | `captain version` | Shows the installed version |
 
-While it runs, Captain checks for updates every 6 hours and restarts only after 10 idle minutes. To remove it, delete `~/.captain` and take its `bin` folder out of your `PATH`.
+While it runs, Captain checks for updates every 6 hours and restarts only after 10 idle minutes. To remove it, delete its `captain-app` images in Docker and the `~/.captain` folder, and take its `bin` folder out of your `PATH`.
 
-### With Docker
+### With Docker Compose
 
 In a copy of this repository, create a `.env` file with your model settings and a random `CAPTAIN_API_TOKEN`, then run:
 
@@ -99,7 +99,7 @@ node --env-file=.env dist/apps/api.js
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="Panel overview with the success count, runs over time and success by captcha" /></picture>
 
-Captain comes with a [web panel](https://captain.udp.re/guides/panel/). It shows results, speed and cost, keeps a log of every run, turns captchas on and off, sets a proxy and creates API keys.
+Captain comes with a [web panel](https://captain.udp.re/guides/panel/). It shows results, speed and cost, keeps a log of every run, turns captchas on and off, picks a model for each one, sets a proxy and creates API keys.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/logs-dark.webp" /><img src="site/public/panel/logs-light.webp" alt="Log of finished runs" width="49%" /></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="A switch for each captcha type" width="49%" /></picture>

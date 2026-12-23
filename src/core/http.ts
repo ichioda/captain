@@ -30,6 +30,7 @@ import { config } from './config.js';
 import { noopProgress, type Service, type ServiceEnv, type VerifyOutcome } from './contract.js';
 import { AppError, toAppError, type ErrorCode } from './errors.js';
 import { keyName } from './model/decisions.js';
+import { defaultChoice, isReady } from './model/providers.js';
 import type { Settings } from './settings.js';
 import { computeStats, readRecords } from './stats.js';
 import { describeIssues, type TaskStore, type TaskView } from './tasks.js';
@@ -255,6 +256,12 @@ export function createApp(options: ApiOptions): Hono {
     return c.json(computeStats(records), 200);
   });
 
+  const modelReady = (): boolean => {
+    if (options.settings) return isReady(options.settings, defaultChoice(options.settings).provider);
+    const name = keyName();
+    return !name || Boolean(process.env[name]);
+  };
+
   // Liveness.
   app.get('/v1/health', (c) =>
     c.json(
@@ -262,7 +269,7 @@ export function createApp(options: ApiOptions): Hono {
         ok: true,
         services: options.services.filter(enabled).map((service) => service.id),
         queue: options.store.queueDepth(),
-        model: { configured: ((name) => !name || Boolean(process.env[name]))(keyName()) }
+        model: { configured: modelReady() }
       },
       200
     )

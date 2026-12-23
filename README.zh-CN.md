@@ -28,15 +28,15 @@ curl -fsSL https://captain.udp.re/install.sh | sh
 irm https://captain.udp.re/install.ps1 | iex
 ```
 
-安装程序不需要管理员权限。它把 Captain 安装到 `~/.captain`，下载 Chromium；如果没有 Node.js 22 或更新版本，也会一并下载。
+Captain 在 Docker 中运行，请先安装并启动 [Docker](https://docs.docker.com/get-started/get-docker/)。安装程序把 Captain 安装到 `~/.captain` 并构建镜像（需要几分钟）；如果没有 Node.js 22 或更新版本，也会一并下载。
 
-在 `~/.captain/.env` 中填入 [OpenRouter](https://openrouter.ai) 密钥，然后打开新的终端并启动 API：
+打开新的终端并启动 API：
 
 ```sh
 captain start
 ```
 
-然后打开 http://127.0.0.1:8787/panel/，用安装程序显示的用户名和密码登录。
+然后打开 http://127.0.0.1:8787/panel/，用安装程序显示的用户名和密码登录，并在 Models 页面保存 [OpenRouter](https://openrouter.ai/settings/keys) 密钥。可以在 http://127.0.0.1:6080/vnc.html 观看浏览器。
 
 在另一个终端中求解 GeeTest 的公开演示。macOS 和 Linux：
 
@@ -72,9 +72,9 @@ Invoke-RestMethod -Method Post 'http://127.0.0.1:8787/v1/tasks?wait=60' `
 | `captain autoupdate off` | 关闭自动更新（默认开启），用 `on` 重新开启 |
 | `captain version` | 显示已安装的版本 |
 
-运行期间，Captain 每 6 小时检查一次更新，并且只在空闲 10 分钟后重启。要移除 Captain，请删除 `~/.captain`，并从 `PATH` 中去掉它的 `bin` 目录。
+运行期间，Captain 每 6 小时检查一次更新，并且只在空闲 10 分钟后重启。要移除 Captain，请在 Docker 中删除 `captain-app` 镜像，删除 `~/.captain` 文件夹，并从 `PATH` 中去掉它的 `bin` 目录。
 
-### 使用 Docker
+### 使用 Docker Compose
 
 在本仓库的副本中创建 `.env` 文件，写入模型配置和随机的 `CAPTAIN_API_TOKEN`，然后运行：
 
@@ -99,7 +99,7 @@ node --env-file=.env dist/apps/api.js
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/overview-dark.webp" /><img src="site/public/panel/overview-light.webp" alt="面板首页：成功次数、运行趋势和各验证码的成功率" /></picture>
 
-Captain 自带 [Web 面板](https://captain.udp.re/zh-cn/guides/panel/)，可以查看结果、速度、成本和每次运行的日志，开关验证码类型，设置代理并创建 API 密钥。
+Captain 自带 [Web 面板](https://captain.udp.re/zh-cn/guides/panel/)，可以查看结果、速度、成本和每次运行的日志，开关验证码类型并为其选择模型，设置代理并创建 API 密钥。
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/logs-dark.webp" /><img src="site/public/panel/logs-light.webp" alt="已完成运行的日志" width="49%" /></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/public/panel/challenges-dark.webp" /><img src="site/public/panel/challenges-light.webp" alt="每种验证码都有一个开关" width="49%" /></picture>

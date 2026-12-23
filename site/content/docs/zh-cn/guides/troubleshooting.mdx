@@ -30,7 +30,7 @@ curl -s http://127.0.0.1:8787/v1/runs/<id>
 
 | 原因 | 发生了什么 | 处理方法 |
 |---|---|---|
-| `model_unavailable` | 模型服务的每次尝试都失败 | 在 `detail.error` 中查看其响应。模型较慢时，调高 `CAPTAIN_MODEL_TIMEOUT_MS`。 |
+| `model_unavailable` | 模型服务的每次尝试都失败 | 在 `detail.error` 中查看其响应。如果提示没有密钥，请在面板的 Models 页面添加。模型较慢时，调高 `CAPTAIN_MODEL_TIMEOUT_MS`。 |
 | `widget_unavailable` | 验证码没有加载，或 token 丢失 | 查看 `detail.error`。如果显示 `Executable doesn't exist`，请运行 `npx patchright install chromium`。否则检查 `domain`、site key 和代理。 |
 | `proxy_unreachable` | Captain 的本地代理没有启动 | 确认 `PATH` 中有 `openssl` |
 | `queue_timeout` | 任务等待浏览器超过 5 分钟 | 减少任务，或调高 `CAPTAIN_BROWSER_CONCURRENCY` |
@@ -47,9 +47,19 @@ curl -s http://127.0.0.1:8787/v1/runs/<id>
 | 查询任务返回 `404 not_found` | id 错误，或服务已重启。任务只保存在内存中。 |
 | `410 gone` | 任务已完成超过 10 分钟 |
 
+## 安装程序或 `captain start` 停止
+
+| 提示 | 处理方法 |
+|---|---|
+| Docker 未安装 | 安装 [Docker](https://docs.docker.com/get-started/get-docker/)，然后重新运行命令 |
+| Docker 已安装但未运行 | 打开 Docker Desktop，Linux 上运行 `sudo systemctl start docker` |
+| 当前用户不能使用 Docker | 运行 `sudo usermod -aG docker $USER`，然后注销并重新登录 |
+| `ports are not available` 或 `port is already allocated` | 端口 8787 或 6080 被占用。在 `~/.captain/.env` 中设置 `CAPTAIN_API_PORT` 或 `CAPTAIN_NOVNC_PORT`。 |
+| Captain 已在运行 | 运行 `docker stop captain-app` |
+
 ## 观看浏览器
 
-直接在本机运行时会打开可见的窗口。使用 Docker 时，请打开 `http://127.0.0.1:6080/vnc.html`。
+请打开 `http://127.0.0.1:6080/vnc.html`。如果不用 Docker、直接从源码运行，则会在屏幕上打开窗口。
 
 设置 `CAPTAIN_SCREENSHOTS_DIR` 可以保存 reCAPTCHA 每一轮的图片。设置 `CAPTAIN_RECORD_DIR` 可以录制完整的 trace 和视频。
 

@@ -18,6 +18,7 @@ import { serve } from '@hono/node-server';
 import { config } from '../core/config.js';
 import type { Service } from '../core/contract.js';
 import { createApp } from '../core/http.js';
+import { targetFor } from '../core/model/providers.js';
 import { createPanel } from '../core/panel.js';
 import { openSettings } from '../core/settings.js';
 import { createTaskStore } from '../core/tasks.js';
@@ -49,7 +50,7 @@ function main(): void {
     process.exit(0);
   }
 
-  const requireAuth = !LOOPBACK_HOSTS.includes(config.apiHost);
+  const requireAuth = !LOOPBACK_HOSTS.includes(config.publishedHost || config.apiHost);
   const settings = openSettings(config.settingsFile);
   if (requireAuth && !config.apiToken && settings.read().keys.length === 0) {
     process.stderr.write(
@@ -67,6 +68,7 @@ function main(): void {
   const store = createTaskStore({
     services,
     recordPathFor,
+    modelFor: (service) => targetFor(settings, service.id),
     // Every browser service takes an optional proxy.
     withDefaults(service, input) {
       const { enabled, url } = settings.read().proxy;
@@ -87,18 +89,19 @@ function main(): void {
       services,
       recordFiles,
       assetsDir: fileURLToPath(new URL('../panel', import.meta.url)),
-      keysAlwaysRequired: requireAuth,
-      modelId: config.modelId
+      keysAlwaysRequired: requireAuth
     })
   });
 
   const server = serve(
     { fetch: app.fetch, hostname: config.apiHost, port: config.apiPort },
     (info) => {
-      const host = info.address.includes(':') ? '[' + info.address + ']' : info.address;
-      process.stdout.write('captain api listening on http://' + host + ':' + info.port + '\n');
-      const local = info.address === '0.0.0.0' || info.address === '::' ? '127.0.0.1' : host;
-      process.stdout.write('panel: http://' + local + ':' + info.port + '/panel/\n');
+      const address = config.publishedHost || info.address;
+      const port = config.publishedPort || info.port;
+      const host = address.includes(':') ? '[' + address + ']' : address;
+      process.stdout.write('captain api listening on http://' + host + ':' + port + '\n');
+      const local = address === '0.0.0.0' || address === '::' ? '127.0.0.1' : host;
+      process.stdout.write('panel: http://' + local + ':' + port + '/panel/\n');
     }
   );
 

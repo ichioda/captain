@@ -30,7 +30,7 @@ These tasks have the status `error`.
 
 | Reason | What happened | What to do |
 |---|---|---|
-| `model_unavailable` | The model host failed on every attempt | Read `detail.error` for its answer. For a slow model, raise `CAPTAIN_MODEL_TIMEOUT_MS`. |
+| `model_unavailable` | The model host failed on every attempt | Read `detail.error` for its answer. If it says there is no key, add one on the panel's Models page. For a slow model, raise `CAPTAIN_MODEL_TIMEOUT_MS`. |
 | `widget_unavailable` | The captcha did not load, or its token was lost | Read `detail.error`. If it says `Executable doesn't exist`, run `npx patchright install chromium`. Otherwise check `domain`, the site key and the proxy. |
 | `proxy_unreachable` | Captain's local proxy did not start | Check that `openssl` is on your `PATH` |
 | `queue_timeout` | The task waited more than 5 minutes for a browser | Send fewer tasks, or raise `CAPTAIN_BROWSER_CONCURRENCY` |
@@ -47,9 +47,19 @@ These tasks have the status `error`.
 | `404 not_found` for a task | The id is wrong, or the server restarted. Tasks are kept in memory. |
 | `410 gone` | The task finished more than 10 minutes ago |
 
+## The installer or `captain start` stops
+
+| Message | What to do |
+|---|---|
+| Docker is not installed | Install [Docker](https://docs.docker.com/get-started/get-docker/), then run the command again |
+| Docker is installed but not running | Open Docker Desktop, or run `sudo systemctl start docker` on Linux |
+| Your user may not use Docker | Run `sudo usermod -aG docker $USER`, then sign out and in |
+| `ports are not available` or `port is already allocated` | Another program uses port 8787 or 6080. Set `CAPTAIN_API_PORT` or `CAPTAIN_NOVNC_PORT` in `~/.captain/.env`. |
+| Captain is already running | Run `docker stop captain-app` |
+
 ## Watch the browser
 
-A native install opens a visible window. In Docker, open `http://127.0.0.1:6080/vnc.html`.
+Open `http://127.0.0.1:6080/vnc.html`. If you run Captain from source without Docker, a window opens on your screen instead.
 
 To keep the images from every reCAPTCHA round, set `CAPTAIN_SCREENSHOTS_DIR`. To record a full trace and a video, set `CAPTAIN_RECORD_DIR`.
 

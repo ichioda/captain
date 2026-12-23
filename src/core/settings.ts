@@ -1,11 +1,12 @@
 // Settings the web panel changes while the server runs: the sign-in, which
-// services are on, the default proxy and the API keys.
+// services are on, the default proxy, the models and the API keys.
 //
 // They live in one JSON file (config.settingsFile), readable by its owner only.
 //
 // Limits:
-//   - the password and the API keys are stored as hashes. The proxy URL is
-//     stored as it is, because Captain has to send its login
+//   - the password and Captain's API keys are stored as hashes. The proxy URL
+//     and the model providers' keys are stored as they are, because Captain
+//     has to send them
 //   - the file is read again when it changes on disk, so `captain password`
 //     works while the server runs. Two processes writing in the same moment
 //     can still lose one change
@@ -27,6 +28,19 @@ const keySchema = z.object({
   lastUsedAt: z.string().nullable()
 });
 
+export const PROVIDERS = ['openrouter', 'liquid', 'custom'] as const;
+const choiceSchema = z.object({ provider: z.enum(PROVIDERS), model: z.string() });
+export type ModelChoice = z.infer<typeof choiceSchema>;
+export type Provider = ModelChoice['provider'];
+
+const modelSchema = z.object({
+  /** Null: the environment's. */
+  default: choiceSchema.nullable().default(null),
+  byService: z.record(z.string(), choiceSchema).default({}),
+  keys: z.object({ openrouter: z.string().default(''), liquid: z.string().default(''), custom: z.string().default('') }).prefault({}),
+  customUrl: z.string().default('')
+});
+
 const stateSchema = z.object({
   /** `generated` is true until someone picks their own password. */
   admin: z
@@ -35,6 +49,7 @@ const stateSchema = z.object({
     .default(null),
   disabledServices: z.array(z.string()).default([]),
   proxy: z.object({ enabled: z.boolean(), url: z.string() }).default({ enabled: false, url: '' }),
+  model: modelSchema.prefault({}),
   /** Ask for a key on a loopback address too. */
   requireKey: z.boolean().default(false),
   keys: z.array(keySchema).default([])
@@ -56,6 +71,7 @@ export interface Settings {
   checkCredentials(credentials: Credentials): boolean;
   setServiceEnabled(id: string, enabled: boolean): void;
   setProxy(proxy: { enabled: boolean; url: string }): void;
+  setModel(change: Partial<State['model']>): void;
   setRequireKey(required: boolean): void;
   /** Returns the key itself, which is not stored. */
   createKey(name: string): { key: string; info: ApiKey };
@@ -138,6 +154,7 @@ export function openSettings(file: string): Settings {
       write({ disabledServices: enabled ? others : [...others, id] });
     },
     setProxy: (proxy) => write({ proxy }),
+    setModel: (change) => write({ model: { ...read().model, ...change } }),
     setRequireKey: (requireKey) => write({ requireKey }),
     createKey(name) {
       const key = 'cpt_' + randomBytes(24).toString('base64url');

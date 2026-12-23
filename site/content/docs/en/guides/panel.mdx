@@ -1,6 +1,6 @@
 ---
 title: Web panel
-description: See results, turn captchas on and off, set a proxy and create API keys.
+description: See results, turn captchas on and off, pick models, set a proxy and create API keys.
 ---
 
 Captain serves a web panel at `http://127.0.0.1:8787/panel/` while it runs.
@@ -12,7 +12,7 @@ The screenshots on this page show sample data, not benchmark results.
 
 ## Sign in
 
-The installer creates a random username and password and shows them once. If you run Captain from source or in Docker, they are printed the first time the server starts. With Docker, read them with `docker compose logs solver`.
+The installer creates a random username and password and shows them once. If you run Captain from source or with Docker Compose, they are printed the first time the server starts. With Compose, read them with `docker compose logs solver`.
 
 Change both on the **Account** page. If you lose the password, set a new random one:
 
@@ -20,7 +20,7 @@ Change both on the **Account** page. If you lose the password, set a new random 
 |---|---|
 | Installer | `captain password` |
 | From source | `node dist/apps/cli/password.js` |
-| Docker | `docker compose exec solver node dist/apps/cli/password.js` |
+| Docker Compose | `docker compose exec solver node dist/apps/cli/password.js` |
 
 A new password signs out every browser. After five wrong passwords, sign-in is blocked for 30 seconds.
 
@@ -30,7 +30,8 @@ A new password signs out every browser. After five wrong passwords, sign-in is b
 |---|---|
 | Overview | See results, failure reasons, speed and cost. Each colored mark on the water is one of your last 240 runs. |
 | Logs | Read every finished run and filter by captcha and result |
-| Challenges | Turn a captcha type off. New tasks of that type get `403` and the code `service_disabled`. |
+| Challenges | Turn a captcha type off. New tasks of that type get `403` and the code `service_disabled`. You can also pick a model for each type. |
+| Models | Save provider keys, load their model lists and set the default model |
 | Proxy | Set and test the proxy that tasks use when they bring none of their own |
 | API keys | Create and delete keys, and require one on this machine too |
 | Account | Change the username and password |
@@ -45,6 +46,13 @@ A new password signs out every browser. After five wrong passwords, sign-in is b
 <img className="shot dark:hidden" src="/panel/challenges-light.webp" alt="Challenges page with a switch for each captcha type" width="1920" height="1200" />
 <img className="shot hidden dark:block" src="/panel/challenges-dark.webp" alt="Challenges page with a switch for each captcha type" width="1920" height="1200" />
 
+### Models
+
+<img className="shot dark:hidden" src="/panel/models-light.webp" alt="Models page with the default model and a key field for each provider" width="1920" height="1200" />
+<img className="shot hidden dark:block" src="/panel/models-dark.webp" alt="Models page with the default model and a key field for each provider" width="1920" height="1200" />
+
+See [Choose a model](/guides/models/).
+
 ## API keys
 
 Send a key as `Authorization: Bearer <key>`. Keys work next to `CAPTAIN_API_TOKEN`, and you can see a key only when you create it. A key cannot open the panel.
@@ -53,7 +61,7 @@ On a loopback address, requests need no key until you turn on **Require a key on
 
 ## Where settings are stored
 
-Settings are in `out/panel.json`, or in the file that `CAPTAIN_SETTINGS_FILE` names. Passwords and keys are stored as hashes. The proxy login is stored as plain text, because Captain has to send it.
+Settings are in `out/panel.json`, or in the file that `CAPTAIN_SETTINGS_FILE` names. The panel password and Captain's own API keys are stored as hashes. The proxy login and the model providers' keys are stored as plain text, because Captain has to send them. The panel never shows them again.
 
 <Callout type="warn">
 

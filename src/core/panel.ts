@@ -20,8 +20,10 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { AppError } from './errors.js';
 import type { Service } from './contract.js';
+import { isPinned } from './model/decisions.js';
+import { checkKey, defaultChoice, isReady, keySource, listModels, providerUrl } from './model/providers.js';
 import { upstreamAuthHeader } from './proxy.js';
-import type { Settings } from './settings.js';
+import { PROVIDERS, type Provider, type Settings } from './settings.js';
 import { readRecords } from './stats.js';
 import { describeIssues, type TaskStore } from './tasks.js';
 
@@ -34,7 +36,6 @@ export interface PanelOptions {
   assetsDir: string;
   /** True when every API request already needs a key because of the bind address. */
   keysAlwaysRequired: boolean;
-  modelId: string;
   now?: () => number;
 }
 
@@ -83,6 +84,18 @@ const proxySchema = z
     username: z.string().max(300),
     /** Left out: keep the stored one. */
     password: z.string().max(300).optional()
+  })
+  .strict();
+
+const choiceSchema = z
+  .object({ provider: z.enum(PROVIDERS), model: z.string().trim().max(200).refine(isPinned) })
+  .strict();
+const servicePatchSchema = z.object({ enabled: z.boolean().optional(), choice: choiceSchema.nullable().optional() }).strict();
+const providerSchema = z
+  .object({
+    /** Left out: keep the stored one. Empty: remove it. */
+    key: z.string().trim().max(500).regex(/^[\x21-\x7e]*$/).optional(),
+    url: z.string().trim().max(300).optional()
   })
   .strict();
 
@@ -339,7 +352,7 @@ export function createPanel(options: PanelOptions): Hono {
       services: services.map(({ id }) => ({ id, ...summary(inRange.filter((run) => run.service === id)) })),
       recent: all.slice(0, RECENT_RUNS).map(({ id, ts, service, status, reason, latencyMs }) => ({ id, ts, service, status, reason, latencyMs })),
       active: store.active(),
-      model: options.modelId
+      model: defaultChoice(settings).model
     });
   });
 
@@ -351,18 +364,83 @@ export function createPanel(options: PanelOptions): Hono {
   });
 
   api.get('/services', (c) => {
-    const { disabledServices } = settings.read();
+    const { disabledServices, model } = settings.read();
     return c.json(
-      services.map(({ id, requires }) => ({ id, enabled: !disabledServices.includes(id), browser: requires.browser, model: requires.model }))
+      services.map(({ id, requires }) => ({
+        id,
+        enabled: !disabledServices.includes(id),
+        browser: requires.browser,
+        model: requires.model,
+        choice: model.byService[id] ?? null
+      }))
     );
   });
 
   api.put('/services/:id', async (c) => {
     const id = c.req.param('id');
-    if (!services.some((service) => service.id === id)) throw new AppError('not_found', 'no such service');
-    const { enabled } = await body(c, enabledSchema);
-    settings.setServiceEnabled(id, enabled);
-    return c.json({ id, enabled });
+    const service = services.find((candidate) => candidate.id === id);
+    if (!service) throw new AppError('not_found', 'no such service');
+    const { enabled, choice } = await body(c, servicePatchSchema);
+    if (choice && !service.requires.model) throw new AppError('invalid_request', 'this service uses no model');
+    if (enabled !== undefined) settings.setServiceEnabled(id, enabled);
+    if (choice !== undefined) {
+      const { [id]: _old, ...others } = settings.read().model.byService;
+      settings.setModel({ byService: choice ? { ...others, [id]: choice } : others });
+    }
+    return c.body(null, 204);
+  });
+
+  // The keys themselves never leave the server.
+  const modelView = (): Record<string, unknown> => ({
+    default: defaultChoice(settings),
+    providers: PROVIDERS.map((id) => ({
+      id,
+      ready: isReady(settings, id),
+      key: keySource(settings, id),
+      url: id === 'custom' ? providerUrl(settings, id) : ''
+    }))
+  });
+  const provider = (c: Context): Provider => {
+    const id = PROVIDERS.find((name) => name === c.req.param('provider'));
+    if (!id) throw new AppError('not_found', 'no such provider');
+    return id;
+  };
+
+  api.get('/models', (c) => c.json(modelView()));
+
+  api.put('/models/default', async (c) => {
+    settings.setModel({ default: await body(c, choiceSchema) });
+    return c.json(modelView());
+  });
+
+  api.get('/models/:provider/list', async (c) => {
+    const id = provider(c);
+    if (!isReady(settings, id)) return c.json([]);
+    return c.json(await listModels(settings, id, c.req.query('refresh') === '1'));
+  });
+
+  api.put('/models/:provider', async (c) => {
+    const id = provider(c);
+    const { key, url } = await body(c, providerSchema);
+    const { keys, customUrl } = settings.read().model;
+    if (url !== undefined && id !== 'custom') throw new AppError('invalid_request', 'this provider has a fixed address');
+    if (url) {
+      const { protocol, username, password, search } = URL.canParse(url) ? new URL(url) : new URL('none:');
+      if (!/^https?:$/.test(protocol) || username || password || search) {
+        throw new AppError('invalid_request', 'Enter the address as http://host:port');
+      }
+    }
+    // A kept key belongs to the server it was entered for.
+    if (url !== undefined && url !== customUrl && keys.custom && key === undefined) {
+      throw new AppError('invalid_request', 'Enter the key again for the new server');
+    }
+    if (key) await checkKey(id, url || providerUrl(settings, id), key);
+    settings.setModel({
+      ...(url === undefined ? {} : { customUrl: url }),
+      // Read again: the check above takes a while.
+      ...(key === undefined ? {} : { keys: { ...settings.read().model.keys, [id]: key } })
+    });
+    return c.json(modelView());
   });
 
   api.get('/proxy', (c) => c.json(proxyView(settings.read().proxy)));

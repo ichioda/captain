@@ -3,7 +3,7 @@ title: Configuration
 description: Every environment variable and its default.
 ---
 
-Captain reads its settings from environment variables when it starts. Restart it after a change. The defaults below are for a native install. [Docker](/start/docker/#change-other-settings) changes some of them and passes on only a few.
+Captain reads its settings from environment variables when it starts. Restart it after a change. With the installer, put them in `~/.captain/.env`. There, `CAPTAIN_API_HOST` and `CAPTAIN_API_PORT` set where Docker publishes the API. Output folders, the settings file and the browser flags are fixed inside the container. [Docker Compose](/start/docker/#change-other-settings) changes some defaults and passes on only a few variables.
 
 <div className="config-tables">
 
@@ -11,8 +11,8 @@ Captain reads its settings from environment variables when it starts. Restart it
 
 | Variable | Default | Description |
 |---|---|---|
-| `CAPTAIN_MODEL_URL` | `https://api.liquid.ai` | Model host. See [Choose a model](/guides/models/). |
-| `CAPTAIN_MODEL` | `d1.2` | Exact model id. Docker uses `d1.3-ultra`. |
+| `CAPTAIN_MODEL_URL` | `https://api.liquid.ai` | Model host, unless you pick a model in the panel. See [Choose a model](/guides/models/). |
+| `CAPTAIN_MODEL` | `d1.2` | Exact model id. The installer uses `liquid/d1.3` on OpenRouter, and Compose `d1.3-ultra`. |
 | `OPENROUTER_API_KEY` | | Required for openrouter.ai |
 | `LIQUID_API_KEY` | | Required for api.liquid.ai |
 | `CAPTAIN_MODEL_TIMEOUT_MS` | `5000` | Time limit for one attempt |
@@ -25,7 +25,7 @@ Captain reads its settings from environment variables when it starts. Restart it
 | `CAPTAIN_API_HOST` | `127.0.0.1` | Address to listen on |
 | `CAPTAIN_API_PORT` | `8787` | Port to listen on |
 | `CAPTAIN_API_TOKEN` | | Required on a non-loopback address, and ignored on a loopback one |
-| `CAPTAIN_BROWSER_CONCURRENCY` | `1` | Browser tasks at once. Docker uses 10. |
+| `CAPTAIN_BROWSER_CONCURRENCY` | `1` | Browser tasks at once. Compose uses 10. |
 | `CAPTAIN_ANALYZE_CONCURRENCY` | `2` | Slide analyses at once |
 | `CAPTAIN_QUEUE_TIMEOUT_MS` | `300000` | How long a task may wait in the queue |
 | `CAPTAIN_TASK_RETENTION_MS` | `600000` | How long a finished task is kept |

@@ -1,15 +1,16 @@
 #!/usr/bin/env node
-// The `captain` command: installs, updates and runs Captain from captain.udp.re.
+// The `captain` command: installs, updates and runs Captain from captain.udp.re, in Docker.
 //
 //   captain start | password | update | autoupdate on|off | version
 //
 // Layout of ~/.captain (CAPTAIN_HOME):
-//   app/<version>/   one folder per version; the current and previous are kept
+//   app/<version>/   one folder per version, from which the image captain-app:<version> is
+//                    built; the current and previous of both are kept
 //   current          the version in use
 //   .env, out/       settings, run records and the panel's sign-in; an update never touches them
 //
 // Limits:
-//   - a new version is unpacked beside the old one and must answer its health
+//   - a new version is built beside the old one and must answer its health
 //     check before `current` moves, so a failed update changes nothing
 //   - the sha256 catches a damaged download. It comes from the same site as the
 //     package, so it does not protect against that site being compromised
@@ -20,12 +21,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseEnv } from 'node:util';
 
 const SITE = (process.env.CAPTAIN_SITE ?? 'https://captain.udp.re').replace(/\/+$/, '');
 const HOME = path.resolve(process.env.CAPTAIN_HOME ?? path.join(os.homedir(), '.captain'));
 const APP = path.join(HOME, 'app');
 const CURRENT = path.join(HOME, 'current');
+const OUT = path.join(HOME, 'out');
 const ENV_FILE = path.join(HOME, '.env');
+const IMAGE = 'captain-app';
+const CONTAINER = 'captain-app';
 const NO_AUTO = path.join(HOME, 'autoupdate-off');
 const WIN = process.platform === 'win32';
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -126,14 +131,14 @@ async function download(url) {
 }
 
 /** Runs a command quietly. Its output is shown only if it fails. */
-function run(command, args, cwd, { shell = false, progress = () => {} } = {}) {
+function run(command, args, cwd, progress = () => {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, shell, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     const collect = (chunk) => {
       output = (output + chunk).slice(-8000);
-      const percent = /.*\b(\d{1,3}%)/s.exec(output);
-      if (percent) progress(percent[1]);
+      const stage = /.*#\d+ \[ *(\d+\/\d+)\]/s.exec(output);
+      if (stage) progress(stage[1]);
     };
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
@@ -142,51 +147,56 @@ function run(command, args, cwd, { shell = false, progress = () => {} } = {}) {
   });
 }
 
-/** The environment for the API: our Node first, and on Windows an openssl from its usual places. */
-function apiEnv(extra = {}) {
-  const dirs = [path.dirname(process.execPath)];
-  if (WIN) {
-    const files = process.env.ProgramFiles ?? 'C:\\Program Files';
-    dirs.push(...['Git\\usr\\bin', 'Git\\mingw64\\bin', 'OpenSSL-Win64\\bin', 'OpenSSL-Win64-ARM\\bin']
-      .map((dir) => path.join(files, dir))
-      .filter((dir) => existsSync(path.join(dir, 'openssl.exe'))));
-  }
-  const env = { ...process.env, ...extra };
-  // Windows names it Path; a second PATH key would be ignored or win at random.
-  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
-  // Appended on Windows, so Git's Unix tools never shadow the system ones.
-  env[key] = WIN ? [env[key], ...dirs].join(path.delimiter) : [...dirs, env[key]].join(path.delimiter);
-  return env;
+/** Runs `docker` and returns its output. */
+function docker(...args) {
+  const result = spawnSync('docker', args, { encoding: 'utf8', windowsHide: true });
+  if (result.error || result.status !== 0) throw new Error(`docker ${args[0]} failed\n${(result.stderr || result.error?.message || '').trim()}`);
+  return result.stdout.trim();
 }
 
-/** Starts a version on a free port and waits for its health check. */
-async function smokeTest(dir) {
-  const child = spawn(process.execPath, ['dist/apps/api.js'], {
-    cwd: dir,
-    // Its own settings file, or it would create the panel's sign-in here and hide it.
-    env: { ...process.env, CAPTAIN_API_HOST: '127.0.0.1', CAPTAIN_API_PORT: '0', CAPTAIN_SETTINGS_FILE: path.join(dir, 'smoke-test.json') },
-    stdio: ['ignore', 'pipe', 'inherit']
-  });
+function needDocker() {
+  const result = spawnSync('docker', ['version', '-f', '{{.Server.Os}}'], { encoding: 'utf8', windowsHide: true });
+  if (result.status === 0) {
+    if (result.stdout.trim() !== 'linux') throw new Error('Docker runs Windows containers. Switch Docker Desktop to Linux containers and try again.');
+    return;
+  }
+  const again = ' Then run this command again.';
+  if (result.error) {
+    throw new Error('Captain runs in Docker, which is not installed.\n' + (process.platform === 'linux'
+      ? 'Install it from https://docs.docker.com/engine/install/.'
+      : 'Install Docker Desktop from https://www.docker.com/products/docker-desktop/ and open it.') + again);
+  }
+  if (/permission denied/i.test(result.stderr)) throw new Error('Your user may not use Docker. Run: sudo usermod -aG docker $USER\nSign out and in again.' + again);
+  if (/WSL/.test(result.stdout + result.stderr)) throw new Error('Docker Desktop is not connected to this WSL system. Turn it on in Docker Desktop, under Settings, Resources, WSL integration.' + again);
+  throw new Error('Docker is installed but not running. ' + (process.platform === 'linux' ? 'Start it with: sudo systemctl start docker' : 'Open Docker Desktop and wait until it is ready.') + again);
+}
+
+const hasImage = (version) => spawnSync('docker', ['image', 'inspect', `${IMAGE}:${version}`], { stdio: 'ignore', windowsHide: true }).status === 0;
+const buildImage = (dir, version) => step('Build the Docker image, which takes a few minutes', (progress) =>
+  run('docker', ['build', '--progress=plain', '-t', `${IMAGE}:${version}`, '.'], dir, progress));
+
+/** On Linux the container runs as this user, so that they own the files in out/. */
+function userArgs() {
+  if (process.platform !== 'linux' || process.getuid() === 0) return [];
+  if (docker('info', '-f', '{{.SecurityOptions}}').includes('rootless')) return []; // root in there is this user already
+  return ['--user', `${process.getuid()}:${process.getgid()}`, '-e', 'HOME=/tmp'];
+}
+
+/** Starts a version on a free port, with no settings or records, and waits for its health check. */
+async function smokeTest(version) {
+  const id = docker('run', '-d', '--init', ...userArgs(), '-e', 'CAPTAIN_API_HOST=0.0.0.0', '-e', 'CAPTAIN_PUBLISHED_HOST=127.0.0.1',
+    '-e', 'CAPTAIN_OUT_DIR=/tmp/out', '-p', '127.0.0.1::8787', `${IMAGE}:${version}`);
   try {
-    const url = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('the new version did not start')), 30_000);
-      const settle = (fn, value) => { clearTimeout(timer); fn(value); };
-      let out = '';
-      child.stdout.on('data', (chunk) => {
-        out += chunk;
-        const match = /listening on (http:\/\/\S+)\s/.exec(out);
-        if (match) settle(resolve, match[1]);
-      });
-      child.on('error', (err) => settle(reject, err));
-      child.on('exit', (code) => settle(reject, new Error(`the new version exited with code ${code}`)));
-    });
-    const res = await fetch(url + '/v1/health', { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`the new version's health check answered ${res.status}`);
+    const url = `http://${docker('port', id, '8787/tcp').split('\n')[0]}/v1/health`;
+    for (let tries = 0; ; tries++) {
+      try {
+        if ((await fetch(url, { signal: AbortSignal.timeout(5000) })).ok) return;
+      } catch { /* not up yet */ }
+      if (tries >= 60) throw new Error('the new version did not start\n' + spawnSync('docker', ['logs', '--tail', '20', id], { encoding: 'utf8' }).stderr);
+      await sleep(1000);
+    }
   } finally {
-    const exited = child.exitCode !== null || new Promise((resolve) => child.once('exit', resolve));
-    child.kill();
-    await exited;
-    rmSync(path.join(dir, 'smoke-test.json'), { force: true });
+    docker('rm', '-f', id);
   }
 }
 
@@ -198,6 +208,7 @@ async function update() {
   const before = current();
   if (!isNewer(version, before)) return null;
 
+  needDocker();
   console.log(`Installing Captain ${bold(version)}`);
   mkdirSync(APP, { recursive: true });
   const target = path.join(APP, version);
@@ -213,10 +224,8 @@ async function update() {
       await run(tar, ['-xzf', 'captain.tgz'], temp);
       rmSync(path.join(temp, 'captain.tgz'));
     });
-    // A fixed string: npm is a .cmd file on Windows, which needs a shell.
-    await step('Install packages', () => run('npm ci --omit=dev --ignore-scripts --no-audit --no-fund', [], temp, { shell: true }));
-    await step('Install Chromium', (progress) => run(process.execPath, ['node_modules/patchright/cli.js', 'install', 'chromium'], temp, { progress }));
-    await step('Check that it starts', () => smokeTest(temp));
+    await buildImage(temp, version);
+    await step('Check that it starts', () => smokeTest(version));
     if (existsSync(target)) rmSync(target, { recursive: true, force: true }); // left by an interrupted install
     renameSync(temp, target);
   } catch (err) {
@@ -228,22 +237,45 @@ async function update() {
   for (const name of readdirSync(APP)) {
     if (!VERSION.test(name) || name === version || name === before) continue;
     try { rmSync(path.join(APP, name), { recursive: true, force: true }); } catch { /* still in use; the next update retries */ }
+    spawnSync('docker', ['image', 'rm', `${IMAGE}:${name}`], { stdio: 'ignore', windowsHide: true });
   }
   return version;
 }
 
-/** Prints a new random sign-in for the panel. With `--if-missing`, only if there is none yet. */
-function newPassword(...args) {
+/** An address to open from this machine. */
+const forUrl = (host) => (host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host.includes(':') ? `[${host}]` : host);
+
+/** What `.env` sets, with the shell's own variables first. */
+function settings() {
+  const file = existsSync(ENV_FILE) ? parseEnv(readFileSync(ENV_FILE, 'utf8')) : {};
+  const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(CAPTAIN_|OPENROUTER_API_KEY$|LIQUID_API_KEY$)/.test(name)));
+  const env = { ...file, ...own };
+  const host = env.CAPTAIN_API_HOST || '127.0.0.1';
+  return { env, host: host === 'localhost' ? '127.0.0.1' : host, port: env.CAPTAIN_API_PORT || '8787', viewer: env.CAPTAIN_NOVNC_PORT || '6080' };
+}
+
+/** `docker run` arguments shared by the API and the password tool. */
+function containerArgs() {
+  mkdirSync(OUT, { recursive: true });
+  return ['--rm', '--init', ...userArgs(), '-v', `${OUT}:/app/out`];
+}
+
+/** An update from a version before 0.3.0 left the package without its image. */
+async function ready() {
   if (!current()) throw new Error('Captain is not installed; run the installer first');
-  if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
-  const script = path.join(APP, current(), 'dist/apps/cli/password.js');
-  const result = spawnSync(process.execPath, [script, ...args], { cwd: HOME, encoding: 'utf8' });
-  if (result.status !== 0) throw new Error('the panel password could not be set\n' + result.stderr);
+  needDocker();
+  if (!hasImage(current())) await buildImage(path.join(APP, current()), current());
+}
+
+/** Prints a new random sign-in for the panel. With `--if-missing`, only if there is none yet. */
+async function newPassword(...args) {
+  await ready();
+  const { host, port } = settings();
+  const result = { stdout: docker('run', ...containerArgs(), '--entrypoint', 'node', `${IMAGE}:${current()}`, 'dist/apps/cli/password.js', ...args) };
   const { username, password } = JSON.parse(result.stdout);
   if (!password) return;
-  const port = process.env.CAPTAIN_API_PORT || 8787;
   console.log(bold('Your panel sign-in') + dim('  shown only this once'));
-  console.log(`  Address   ${bold(`http://127.0.0.1:${port}/panel/`)}`);
+  console.log(`  Address   ${bold(`http://${forUrl(host)}:${port}/panel/`)}`);
   console.log(`  Username  ${bold(username)}`);
   console.log(`  Password  ${bold(blue(password))}`);
   console.log(dim('  Change it on the Account page, or run: captain password') + '\n');
@@ -251,50 +283,60 @@ function newPassword(...args) {
 
 async function install() {
   banner();
+  needDocker();
   mkdirSync(HOME, { recursive: true });
   if (!existsSync(ENV_FILE)) writeFileSync(ENV_FILE, ENV_TEMPLATE, { mode: 0o600 });
   const version = await update();
   console.log(`\n${green(bold(version ? `Captain ${version} is installed.` : `Captain ${current()} is already up to date.`))}\n`);
-  newPassword('--if-missing');
-  console.log(`  ${blue('1.')} Add your model key to ${bold(ENV_FILE)}`);
-  console.log(`  ${blue('2.')} Open a new terminal and run: ${bold('captain start')}`);
-  console.log(`  ${blue('3.')} Open the panel in your browser and sign in`);
-  if (spawnSync('openssl', ['version'], { env: apiEnv(), stdio: 'ignore' }).error) {
-    console.log('\nCaptain also needs openssl. ' + (WIN ? 'Install it with: winget install ShiningLight.OpenSSL.Light' : 'Install it with your package manager.'));
-  }
-  if (process.platform === 'linux') {
-    console.log(`\nIf the browser does not start, install its system libraries:\n  sudo "${process.execPath}" "${path.join(APP, current(), 'node_modules/patchright/cli.js')}" install-deps chromium`);
-  }
+  await newPassword('--if-missing');
+  console.log(`  ${blue('1.')} Open a new terminal and run: ${bold('captain start')}`);
+  console.log(`  ${blue('2.')} Open the panel in your browser and sign in`);
+  console.log(`  ${blue('3.')} Add your model key on the Models page`);
   console.log(dim('\nUpdates install automatically while Captain runs. To stop that: captain autoupdate off'));
   console.log(dim('Docs: https://captain.udp.re'));
 }
 
 async function start() {
   if (!current()) throw new Error('Captain is not installed; run the installer first');
-  if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
+  needDocker();
+  if (docker('ps', '-q', '-f', `name=^${CONTAINER}$`)) throw new Error('Captain is already running. To stop it, run: docker stop ' + CONTAINER);
   const auto = () => !existsSync(NO_AUTO);
   const tryUpdate = () => update().catch((err) => (console.error('Update skipped:', err.message), null));
   if (auto()) await tryUpdate();
+  await ready();
   spin = false;
+
+  const { env, host, port, viewer } = settings();
+  // The API's own address is fixed inside the container; these say where Docker publishes it.
+  Object.assign(env, { CAPTAIN_API_HOST: '0.0.0.0', CAPTAIN_API_PORT: '8787', CAPTAIN_PUBLISHED_HOST: host, CAPTAIN_PUBLISHED_PORT: port, CAPTAIN_NOVNC_PORT: '6080' });
+  // These name folders and tools of this machine, which the container does not have.
+  for (const name of ['CAPTAIN_HOME', 'CAPTAIN_SITE', 'CAPTAIN_OUT_DIR', 'CAPTAIN_SETTINGS_FILE', 'CAPTAIN_HEADLESS', 'CAPTAIN_BROWSER_ARGS']) delete env[name];
+  // Its own network, so that no other container can reach an API that asks for no key.
+  if (!docker('network', 'ls', '-q', '-f', `name=^${CONTAINER}$`)) docker('network', 'create', CONTAINER);
 
   let child;
   let stopping = false;
   let restarting = false;
   const launch = () => {
-    const proc = spawn(process.execPath, [path.join(APP, current(), 'dist/apps/api.js')], { cwd: HOME, env: apiEnv(), stdio: 'inherit' });
+    spawnSync('docker', ['rm', '-f', CONTAINER], { stdio: 'ignore', windowsHide: true }); // left by a crash
+    const bind = host.includes(':') ? `[${host}]` : host;
+    // `-e NAME` takes the value from the environment, so no key shows in the list of processes.
+    const args = ['run', ...containerArgs(), '--name', CONTAINER, '--network', CONTAINER, '--add-host', 'host.docker.internal:host-gateway', '--shm-size', '2g',
+      '-p', `${bind}:${port}:8787`, ...(env.CAPTAIN_NOVNC === '0' ? [] : ['-p', `127.0.0.1:${viewer}:6080`]),
+      ...Object.keys(env).flatMap((name) => ['-e', name]), `${IMAGE}:${current()}`];
+    const proc = spawn('docker', args, { env: { ...process.env, ...env }, stdio: 'inherit' });
     child = proc;
     proc.on('error', (err) => { console.error(err.message); process.exit(1); });
     proc.on('exit', (code) => {
       if (restarting && !stopping) { restarting = false; launch(); } else process.exit(code ?? 0);
     });
   };
-  // Ctrl+C already reaches the API through the terminal; SIGTERM does not.
+  // Ctrl+C already reaches Docker through the terminal, and Docker passes it on; SIGTERM does not.
   process.on('SIGINT', () => { stopping = true; });
   process.on('SIGTERM', () => { stopping = true; child.kill('SIGTERM'); });
   launch();
 
-  const host = process.env.CAPTAIN_API_HOST;
-  const health = `http://${!host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host.includes(':') ? `[${host}]` : host}:${process.env.CAPTAIN_API_PORT || 8787}/v1/health`;
+  const health = `http://${forUrl(host)}:${port}/v1/health`;
   const idle = async () => {
     try {
       const { queue } = await (await fetch(health, { signal: AbortSignal.timeout(5000) })).json();
@@ -307,14 +349,14 @@ async function start() {
     console.log('Update ready. Captain restarts once it has been idle for 10 minutes.');
     for (let quiet = 0; quiet < IDLE_CHECKS; ) { await sleep(MINUTE); quiet = (await idle()) ? quiet + 1 : 0; }
     restarting = true;
-    child.kill('SIGTERM');
+    docker('stop', '-t', '30', CONTAINER);
   }
 }
 
 function usage() {
   console.log(`usage: captain <command>
 
-  start              run the API, with settings from ${ENV_FILE}
+  start              run the API in Docker, with settings from ${ENV_FILE}
   password           set a new random panel password
   update             install the latest version
   autoupdate on|off  install updates automatically (${existsSync(NO_AUTO) ? 'off' : 'on'})
@@ -324,7 +366,7 @@ function usage() {
 async function main([command, arg]) {
   if (command === 'install') await install();
   else if (command === 'start') await start();
-  else if (command === 'password') newPassword();
+  else if (command === 'password') await newPassword();
   else if (command === 'update') {
     const version = await update();
     console.log(version ? `Updated to ${version}. Restart Captain if it is running.` : `Captain ${current()} is up to date.`);

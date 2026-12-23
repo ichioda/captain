@@ -37,6 +37,7 @@ import path from 'node:path';
 import type { Reason, Service, ServiceEnv, ServiceOutcome } from './contract.js';
 import { config } from './config.js';
 import { AppError, toAppError } from './errors.js';
+import { withModel, type ModelTarget } from './model/decisions.js';
 import { appendRecord, runRecord } from './records.js';
 import { emptyUsage, type Usage } from './usage.js';
 
@@ -81,6 +82,8 @@ export interface TaskStoreOptions {
   closeTimeoutMs?: number;
   /** Fills in what the caller left out, such as the default proxy. Runs after the idempotency check. */
   withDefaults?: (service: Service, input: unknown) => unknown;
+  /** The model a service's task uses, read when the task starts. Default: the environment's. */
+  modelFor?: (service: Service) => ModelTarget;
   /** Injectable clock in ms, for tests. Default Date.now. */
   now?: () => number;
 }
@@ -135,6 +138,8 @@ interface Task {
   cost?: number;
   latency?: number;
   record?: Record<string, unknown>;
+  /** The id of the model it ran with. */
+  model?: string;
   createdAt: number;
   finishedAt?: number;
   queuedAt: number;
@@ -298,7 +303,7 @@ export function createTaskStore(options: TaskStoreOptions): TaskStore {
       usage,
       latencyMs: task.latency ?? 0,
       detail,
-      extra: { id: task.id }
+      extra: { id: task.id, ...(task.model ? { model: task.model } : {}) }
     });
     task.record = record;
     // A record that cannot be written must not keep the task from ending.
@@ -383,7 +388,9 @@ export function createTaskStore(options: TaskStoreOptions): TaskStore {
       config
     };
     try {
-      const outcome: ServiceOutcome = await task.service.run(task.input, env);
+      const target = task.service.requires.model ? options.modelFor?.(task.service) : undefined;
+      task.model = target?.model;
+      const outcome: ServiceOutcome = await withModel(target, () => task.service.run(task.input, env));
       finish(task, outcome.status, outcome.reason, outcome.token ?? null, outcome.usage, outcome.detail);
     } catch (err) {
       const appError = toAppError(err);

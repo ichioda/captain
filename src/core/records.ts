@@ -41,8 +41,16 @@ export function pageLabel(url: string | null | undefined): string | null {
   }
 }
 
+const secrets = new Set<string>();
+
+/** Keeps a key that is not in the environment out of every record too. */
+export function rememberSecret(secret: string): void {
+  if (secret.length >= 8) secrets.add(secret);
+}
+
 export function redactSecrets(text: string): string {
   let out = text;
+  for (const secret of secrets) out = out.split(secret).join('[redacted-key]');
   for (const name of ['LIQUID_API_KEY', 'OPENROUTER_API_KEY']) {
     const key = process.env[name];
     if (key && key.length >= 8) out = out.split(key).join('[redacted-key]');

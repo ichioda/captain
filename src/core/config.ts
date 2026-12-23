@@ -118,6 +118,10 @@ export const config = {
   // HTTP API (src/apps/api.ts).
   apiHost: process.env.CAPTAIN_API_HOST ?? '127.0.0.1',
   apiPort: num('CAPTAIN_API_PORT', 8787),
+  // Set by the `captain` command: the host address and port that Docker publishes the API on.
+  // Inside the container the API itself has to listen on every address.
+  publishedHost: process.env.CAPTAIN_PUBLISHED_HOST ?? '',
+  publishedPort: num('CAPTAIN_PUBLISHED_PORT', 0),
   // Bearer token. Required whenever apiHost is not a loopback address.
   apiToken: process.env.CAPTAIN_API_TOKEN ?? '',
   // How long a terminal task and its run record are kept before they are gone.

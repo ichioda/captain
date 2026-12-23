@@ -3,7 +3,19 @@ title: Choose a model
 description: Connect Captain to OpenRouter, Liquid's API or open weights on your own machine.
 ---
 
-Captain needs a decision model that accepts images. Two variables select it:
+Captain needs a decision model that accepts images.
+
+## In the panel
+
+1. On the **Models** page, save a key for OpenRouter or Liquid, or the address of your own server. Captain checks the key with the provider before it saves it.
+2. Pick the default model. The list comes from the provider and shows only decision models that read images. To use an id that is not listed, type it in full.
+3. To use another model for one captcha type, pick it on the **Challenges** page.
+
+Changes apply to new tasks, without a restart. The run record shows which model each task used.
+
+## With environment variables
+
+What you save in the panel wins over these:
 
 | Host | `CAPTAIN_MODEL_URL` | `CAPTAIN_MODEL`, for example | Key |
 |---|---|---|---|
@@ -59,7 +71,7 @@ The first request loads the model, and downloads 3.6 GB of weights if you do not
 
 ## Use another host
 
-Any other URL is treated as a server that speaks [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions-v1). Captain sends `POST /api/v1/decisions` without a key.
+Any other URL is treated as a server that speaks [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions-v1). Captain sends `POST /api/v1/decisions`, with a key only if you save one on the Models page. The model list loads if the server answers `GET /api/v1/models`.
 
 On every Decisions API host, Captain:
 

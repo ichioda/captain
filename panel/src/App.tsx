@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Banner, Button, Loader, Sidebar, Text } from '@cloudflare/kumo';
 import {
-  ChartBarIcon, GlobeHemisphereWestIcon, KeyIcon, ListMagnifyingGlassIcon, MoonIcon, PuzzlePieceIcon, SignOutIcon, SunIcon, UserIcon, WarningIcon
+  BrainIcon, ChartBarIcon, GlobeHemisphereWestIcon, KeyIcon, ListMagnifyingGlassIcon, MoonIcon, PuzzlePieceIcon, SignOutIcon, SunIcon, UserIcon, WarningIcon
 } from '@phosphor-icons/react';
 import { api, session, type Account } from './api';
 import logo from './assets/logo.png';
@@ -10,6 +10,7 @@ import { AccountPage } from './pages/AccountPage';
 import { Challenges } from './pages/Challenges';
 import { Keys } from './pages/Keys';
 import { Logs } from './pages/Logs';
+import { Models } from './pages/Models';
 import { Overview } from './pages/Overview';
 import { Proxy } from './pages/Proxy';
 import { toggleTheme, useDark } from './theme';
@@ -18,6 +19,7 @@ const PAGES = [
   { id: '', name: 'Overview', icon: ChartBarIcon },
   { id: 'logs', name: 'Logs', icon: ListMagnifyingGlassIcon },
   { id: 'challenges', name: 'Challenges', icon: PuzzlePieceIcon },
+  { id: 'models', name: 'Models', icon: BrainIcon },
   { id: 'proxy', name: 'Proxy', icon: GlobeHemisphereWestIcon },
   { id: 'keys', name: 'API keys', icon: KeyIcon },
   { id: 'account', name: 'Account', icon: UserIcon }
@@ -104,6 +106,7 @@ function Shell({ account, onAccount }: { account: Account; onAccount: (account: 
         {page.id === '' && <Overview />}
         {page.id === 'logs' && <Logs />}
         {page.id === 'challenges' && <Challenges />}
+        {page.id === 'models' && <Models />}
         {page.id === 'proxy' && <Proxy />}
         {page.id === 'keys' && <Keys />}
         {page.id === 'account' && <AccountPage account={account} onAccount={onAccount} />}

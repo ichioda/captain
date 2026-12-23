@@ -9,9 +9,10 @@
 //   - Liquid's own API (POST /decisions/v1/systemone) for api.liquid.ai,
 //     where the d1 benchmarks ran.
 //
-// The API key is read from the environment at call time only (OPENROUTER_API_KEY
-// or LIQUID_API_KEY by host; none for other hosts). It is never written to a
-// file, a log line, a JSONL record or an error message.
+// withModel() picks the address, the model and the key for everything called
+// inside it (see providers.ts). Without it they come from the environment at
+// call time: OPENROUTER_API_KEY or LIQUID_API_KEY by host; none for other
+// hosts. The key is never written to a log line, a record or an error message.
 //
 // Limits:
 //   - every failure is an AppError (see core/errors.ts); the retryable flag
@@ -26,6 +27,7 @@
 //   - a refused question (Decisions v1 {"type":"refusal"}) is left out of
 //     the answers, so callers see it as unanswered
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import { AppError } from '../errors.js';
@@ -93,8 +95,22 @@ const BODY_LIMIT = 600;
 const MIN_SIDE = 300;
 const USER_AGENT = 'captain/0.1 (research)';
 
+export interface ModelTarget {
+  url: string;
+  model: string;
+  /** Empty for a server that needs none. Undefined: from the environment. */
+  key?: string;
+}
+
+const chosen = new AsyncLocalStorage<ModelTarget | undefined>();
+
+/** Runs fn with every model call in it going to the target. */
+export const withModel = <T>(target: ModelTarget | undefined, fn: () => T): T => chosen.run(target, fn);
+
+const target = (): ModelTarget => chosen.getStore() ?? { url: config.modelUrl, model: config.modelId };
+
 function host(): string {
-  return new URL(config.modelUrl).hostname;
+  return URL.canParse(target().url) ? new URL(target().url).hostname : '';
 }
 
 // Liquid's own API speaks its native format; every other host speaks
@@ -114,11 +130,13 @@ export function keyName(): string | undefined {
 // Reads the key at call time; a missing key is a call-time error, never an
 // import-time one. Empty for a host that needs none.
 export function apiKey(): string {
+  const own = target().key;
+  if (own !== undefined) return own;
   const name = keyName();
   if (!name) return '';
   const key = process.env[name];
   if (!key || key.trim() === '') {
-    throw new AppError('internal', name + ' is not set; export it before calling ' + host());
+    throw new AppError('internal', name + ' is not set; set it, or save a key on the panel\'s Models page, before calling ' + host());
   }
   return key.trim();
 }
@@ -128,6 +146,8 @@ export function apiKey(): string {
 // reached us by another route (a stub echoing the header, a pasted log line).
 function redact(text: string): string {
   let out = text;
+  const own = target().key;
+  if (own && own.length >= 8) out = out.split(own).join('[redacted]');
   for (const name of ['LIQUID_API_KEY', 'OPENROUTER_API_KEY']) {
     const key = process.env[name];
     if (key && key.length >= 8) out = out.split(key).join('[redacted]');
@@ -254,8 +274,12 @@ async function backoff(attempt: number): Promise<void> {
   await sleep(base + jitter);
 }
 
+/** Inside Docker, this machine's own loopback has another name. */
+export const reachable = (url: string): string =>
+  config.publishedHost ? url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i, '$1host.docker.internal') : url;
+
 export function endpoint(): string {
-  const base = config.modelUrl.replace(/\/+$/, '');
+  const base = reachable(target().url).replace(/\/+$/, '');
   return base + (isLiquidApi() ? '/decisions/v1/systemone' : '/api/v1/decisions');
 }
 
@@ -264,7 +288,7 @@ export function endpoint(): string {
 // with the caller's state after them as a string.
 export function requestBody(options: DecideOptions): Record<string, unknown> {
   if (isLiquidApi()) {
-    return { model: config.modelId, state: options.state ?? null, images: options.images, questions: options.questions };
+    return { model: target().model, state: options.state ?? null, images: options.images, questions: options.questions };
   }
   const state: unknown[] = options.images.map((url) => ({ type: 'image_url', image_url: { url } }));
   if (options.state !== undefined && options.state !== null) {
@@ -274,7 +298,7 @@ export function requestBody(options: DecideOptions): Record<string, unknown> {
   for (const [name, q] of Object.entries(options.questions)) {
     questions[name] = q.type === 'boxes' ? { type: 'box', instructions: q.instructions } : q;
   }
-  return { model: config.modelId, state: state.length > 0 ? state : '', questions };
+  return { model: target().model, state: state.length > 0 ? state : '', questions };
 }
 
 // Scales an image data URL up so its short side is at least MIN_SIDE.
@@ -346,9 +370,11 @@ async function once(options: DecideOptions, key: string): Promise<DecideResult> 
 
 // The model's id is pinned: liquid/d1.2, typesafe/jev-1.14, d1.3-ultra, d1-2B.
 // Aliases (~vendor/x, *-latest) would change the model under a benchmark.
+export const isPinned = (id: string): boolean => /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._:-]+)?$/.test(id) && !/latest/i.test(id);
+
 function assertModel(): void {
-  const id = config.modelId;
-  if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._:-]+)?$/.test(id) || /latest/i.test(id)) {
+  const id = target().model;
+  if (!isPinned(id)) {
     throw new AppError('internal', 'the model must be a pinned id like liquid/d1.2 or d1-2B, got ' + id);
   }
 }
@@ -356,6 +382,7 @@ function assertModel(): void {
 // POST one request, retrying 408 / 429 / 5xx and network failures.
 export async function decide(options: DecideOptions): Promise<DecideResult> {
   assertModel();
+  if (!target().url) throw new AppError('internal', 'your model server has no address; set it on the panel\'s Models page');
   const key = apiKey();
   const maxAttempts = Math.max(1, options.attempts ?? config.modelRetryAttempts);
   const started = Date.now();

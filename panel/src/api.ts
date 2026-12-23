@@ -36,6 +36,22 @@ export interface ServiceInfo {
   enabled: boolean;
   browser: boolean;
   model: boolean;
+  choice: ModelChoice | null;
+}
+export type Provider = 'openrouter' | 'liquid' | 'custom';
+export interface ModelChoice {
+  provider: Provider;
+  model: string;
+}
+export interface ProviderInfo {
+  id: Provider;
+  ready: boolean;
+  key: 'panel' | 'environment' | null;
+  url: string;
+}
+export interface ModelsInfo {
+  default: ModelChoice;
+  providers: ProviderInfo[];
 }
 export interface ProxyInfo {
   enabled: boolean;
@@ -52,6 +68,7 @@ export interface KeyInfo {
 }
 export interface LogRun extends RecentRun {
   usage?: { cost?: number };
+  model?: string;
   detail?: Record<string, unknown>;
 }
 
