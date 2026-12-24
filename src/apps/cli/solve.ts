@@ -23,8 +23,13 @@ import {
   type RecaptchaInput,
   type SolveResult
 } from '../../services/recaptcha/v2/index.js';
+import { hcaptchaService, type HcaptchaInput } from '../../services/hcaptcha/index.js';
+import type { Service } from '../../core/contract.js';
+
+type SolveType = 'recaptcha-v2' | 'hcaptcha';
 
 interface Options {
+  type: SolveType;
   host: string;
   siteKey: string;
   method: SolverMethod;
@@ -57,12 +62,13 @@ const ERROR_REASONS: Partial<Record<ErrorCode, string>> = {
 
 function usage(): string {
   return [
-    'usage: node dist/apps/cli/solve.js --host <host> --sitekey <key>',
+    'usage: node dist/apps/cli/solve.js --host <host> --sitekey <key> [--type recaptcha-v2|hcaptcha]',
     '         [--method positional|perTile|ensemble|boxes] [--out <jsonl>]',
     '         [--screenshots <dir>] [--token-out <path>] [--cert-dir <dir>]',
     '         [--headless] [--max-rounds <n>] [--proxy <url>]',
     '         [--user-agent <string>]',
     '',
+    '  --type        captcha the widget belongs to (default recaptcha-v2)',
     '  --host        target hostname the widget page is served under',
     '  --sitekey     reCAPTCHA site key of the widget',
     '  --method      solver method (default ' + config.modelMethod + ')',
@@ -85,6 +91,7 @@ function fail(message: string): never {
 
 function parseArgs(argv: string[]): Options {
   const opts: Options = {
+    type: 'recaptcha-v2',
     host: '',
     siteKey: '',
     method: config.modelMethod,
@@ -105,7 +112,8 @@ function parseArgs(argv: string[]): Options {
       if (value === undefined) fail('missing value for ' + arg);
       return value;
     };
-    if (arg === '--host') opts.host = next();
+    if (arg === '--type') opts.type = next() as SolveType;
+    else if (arg === '--host') opts.host = next();
     else if (arg === '--sitekey') opts.siteKey = next();
     else if (arg === '--method') opts.method = next() as SolverMethod;
     else if (arg === '--out') opts.out = next();
@@ -125,6 +133,9 @@ function parseArgs(argv: string[]): Options {
     } else fail('unknown argument ' + arg);
   }
 
+  if (opts.type !== 'recaptcha-v2' && opts.type !== 'hcaptcha') {
+    fail('--type must be one of recaptcha-v2, hcaptcha');
+  }
   if (!opts.host) fail('missing required --host');
   if (!opts.siteKey) fail('missing required --sitekey');
   if (!METHODS.includes(opts.method)) {
@@ -219,6 +230,49 @@ function summarise(
   process.stderr.write(lines.join('\n') + '\n');
 }
 
+interface HcaptchaRound {
+  round: number;
+  prompt: string;
+  grid: number;
+  chosen: number[];
+  clicked: number;
+  drag: boolean;
+  submitLabel: string | null;
+  submitted: boolean;
+  solveMs: number;
+}
+
+// The hCaptcha rounds carry a prompt and the clicked tiles, nothing more yet.
+function summariseHcaptcha(
+  rounds: HcaptchaRound[],
+  opts: Options,
+  outcome: ServiceOutcome,
+  token: string,
+  latencyMs: number
+): void {
+  const usage = outcome.usage;
+  const lines: string[] = [];
+  lines.push(
+    'summary  host=' + opts.host + '  status=' + outcome.status +
+      (outcome.reason ? '  reason=' + outcome.reason : '')
+  );
+  lines.push(
+    'rounds=' + rounds.length + '  requests=' + usage.requests + '  cost=' +
+      usage.cost.toExponential(3) + '  latency=' + latencyMs + 'ms'
+  );
+  for (const round of rounds) {
+    lines.push(
+      'round ' + round.round + '  prompt=' + JSON.stringify(round.prompt) +
+        '  grid=' + round.grid + '  chosen=[' + round.chosen.join(',') + ']  clicked=' + round.clicked +
+        '  submit=' + (round.submitLabel ?? 'n/a') +
+        (round.drag ? '  drag-skipped' : '') + (round.submitted ? '' : '  not-pressed') +
+        '  solve=' + round.solveMs + 'ms'
+    );
+  }
+  if (token) lines.push('token: ' + token.length + ' characters (not printed)');
+  process.stderr.write(lines.join('\n') + '\n');
+}
+
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
   const started = Date.now();
@@ -229,6 +283,9 @@ async function main(): Promise<void> {
     ? path.resolve(opts.screenshots)
     : mkdtempSync(path.join(os.tmpdir(), 'captain-solve-'));
   if (opts.screenshots) mkdirSync(workDir, { recursive: true });
+
+  const service: Service<RecaptchaInput | HcaptchaInput> =
+    opts.type === 'hcaptcha' ? hcaptchaService : recaptchaService;
 
   const env: ServiceEnv = {
     signal: new AbortController().signal,
@@ -241,23 +298,25 @@ async function main(): Promise<void> {
     })
   };
 
-  const input: RecaptchaInput = {
+  const common = {
     siteKey: opts.siteKey,
     domain: opts.host,
-    method: opts.method,
     maxRounds: opts.maxRounds,
     proxy: opts.proxy ?? undefined,
     userAgent: opts.userAgent ?? undefined
   };
+  const input = (opts.type === 'hcaptcha' ? common : { ...common, method: opts.method }) as
+    | RecaptchaInput
+    | HcaptchaInput;
 
   let outcome: ServiceOutcome;
   try {
-    outcome = await recaptchaService.run(input, env);
+    outcome = await service.run(input, env);
   } catch (err) {
     // The run failed before it produced an outcome: the record says so too.
     const error = toAppError(err);
     const record = runRecord({
-      service: 'recaptcha-v2',
+      service: opts.type,
       status: 'error',
       reason: ERROR_REASONS[error.code] ?? 'internal',
       usage: emptyUsage(),
@@ -281,7 +340,7 @@ async function main(): Promise<void> {
   const token = outcome.token ?? '';
 
   const record = runRecord({
-    service: 'recaptcha-v2',
+    service: opts.type,
     status: outcome.status,
     reason: outcome.reason,
     token: outcome.token,
@@ -327,7 +386,11 @@ async function main(): Promise<void> {
     ) + '\n'
   );
 
-  summarise(rounds, opts, outcome, token, Number(record.latencyMs));
+  if (opts.type === 'recaptcha-v2') {
+    summarise(rounds as SolveResult['rounds'], opts, outcome, token, Number(record.latencyMs));
+  } else {
+    summariseHcaptcha(rounds as unknown as HcaptchaRound[], opts, outcome, token, Number(record.latencyMs));
+  }
 
   if (outcome.status !== 'success') {
     process.exitCode = 1;

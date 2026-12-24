@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md) · [Documentation](https://captain.udp.re)
 
-**A scalable, modular and open-source captcha solving service.** One HTTP API solves reCAPTCHA v2, GeeTest v4 and Cloudflare challenges in real browsers, with the decision model you choose. It installs with one command and comes with a web panel.
+**A scalable, modular and open-source captcha solving service.** One HTTP API solves reCAPTCHA v2, hCaptcha, GeeTest v4 and Cloudflare challenges in real browsers, with the decision model you choose. It installs with one command and comes with a web panel.
 
 ## Install
 
@@ -53,6 +53,7 @@ The screenshots show sample data, not benchmark results. [More about the panel](
 | Captcha | Service | Accepted by the server | Median | Model cost per 1,000 |
 |---|---|:-:|:-:|:-:|
 | <img src="site/public/logos/recaptcha.svg" alt="" width="20" height="20" /> reCAPTCHA v2 image grids | `recaptcha-v2` | 48 of 50 | 15.9 s | $0.055 |
+| <img src="site/public/logos/hcaptcha.svg" alt="" width="20" height="20" /> hCaptcha | `hcaptcha` | new | — | $0.055 |
 | <img src="site/public/logos/geetest.png" alt="" width="20" height="20" /> GeeTest v4 slide | `geetest-v4-slider` | 48 of 50 | 12.3 s | $0.027 |
 | <img src="site/public/logos/cloudflare.svg" alt="" width="20" height="20" /> Cloudflare challenge | `cloudflare` | 3 of 3 | 9.8 s | No model |
 
@@ -129,10 +130,11 @@ If `status` is `pending`, the task is still running: ask again at `/v1/tasks/<id
 | `type` | Required fields | Token |
 |---|---|---|
 | [`recaptcha-v2`](https://captain.udp.re/captchas/recaptcha-v2/) | `siteKey`, `domain` | The reCAPTCHA response |
+| [`hcaptcha`](https://captain.udp.re/captchas/hcaptcha/) | `siteKey`, `domain` | The hCaptcha response |
 | [`geetest-v4-slider`](https://captain.udp.re/captchas/geetest-v4-slider/) | `captchaId`, `domain` | JSON with the values GeeTest checks |
 | [`cloudflare`](https://captain.udp.re/captchas/cloudflare/) | `url` | The `cf_clearance` cookie value |
 
-All three also take a `proxy`. The first two take a `verifyEndpoint`, where Captain checks the token with the target before it answers. [API reference](https://captain.udp.re/guides/api/)
+All of them also take a `proxy`. The reCAPTCHA and hCaptcha tasks take a `verifyEndpoint`, where Captain checks the token with the target before it answers. [API reference](https://captain.udp.re/guides/api/)
 
 ## Models
 

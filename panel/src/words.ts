@@ -1,6 +1,7 @@
 import cloudflare from './assets/cloudflare.svg';
 import geetest from './assets/geetest.png';
 import recaptcha from './assets/recaptcha.svg';
+import hcaptcha from './assets/hcaptcha.svg';
 import type { Status } from './api';
 
 const DOCS = 'https://captain.udp.re';
@@ -30,6 +31,12 @@ const CHALLENGES: Record<string, Challenge> = {
     logo: geetest,
     about: 'Measures the slide distance in an image you send. Opens no browser.',
     docs: DOCS + '/captchas/slide-analysis/'
+  },
+  hcaptcha: {
+    name: 'hCaptcha',
+    logo: hcaptcha,
+    about: 'Clicks the checkbox and answers the canvas grids.',
+    docs: DOCS + '/captchas/hcaptcha/'
   },
   cloudflare: {
     name: 'Cloudflare challenge',

@@ -1,0 +1,55 @@
+---
+icon: hcaptcha
+title: hCaptcha
+description: Task fields, supported challenges and limits for the hcaptcha service.
+---
+
+The `hcaptcha` service clicks the checkbox and answers the image challenge until hCaptcha issues a token. It runs the widget on a local page served under the target hostname, because an enterprise site key compares the widget origin against the key.
+
+## Example
+
+```json
+{
+  "type": "hcaptcha",
+  "siteKey": "10000000-ffff-ffff-ffff-000000000001",
+  "domain": "accounts.hcaptcha.com"
+}
+```
+
+The token is the hCaptcha response string.
+
+## Fields
+
+| Field | Required | Description |
+|---|:-:|---|
+| `siteKey` | Yes | The site's hCaptcha key |
+| `domain` | Yes | The site's hostname. You can pass `url` instead, and Captain uses its hostname. |
+| `maxRounds` | | Rounds before giving up. Default 8. |
+| `proxy` | | An HTTP proxy for this task: `http://user:pass@host:port` |
+| `userAgent` | | Replaces the browser's user agent |
+| `pace` | | Scales mouse and wait delays, up to 4. Default 0.05. |
+
+## Supported challenges
+
+| Challenge | How it is answered |
+|---|---|
+| Checkbox only | The checkbox is clicked; a key that passes without a challenge returns its token right away |
+| "Click on the letter that is part of this group: XYZ" | A 5x5 grid, then the best cells get a zoomed 3x3 pass and the best sub-cell of each is clicked — one click per letter |
+| "Click on all the …" | A 3x3 grid, the cells that match are clicked |
+| "… does not follow the pattern" / "find the FOUR identical shapes" | A 4x4 grid, as many cells as the prompt asks for |
+| "Drag TWO characters to their matching pair" | Not answered: the round is skipped so a click challenge can come |
+
+hCaptcha has no per-item DOM: it paints the whole board on one canvas, header and buttons included. So the painted area is found first (the header and the footer edges come from the DOM), the board is read as a grid, and the model answers one question per cell — the same shape the reCAPTCHA service uses. The grid follows the challenge family, because each family draws a different board. Letters land anywhere inside a cell, so their candidates get the zoomed second pass before anything is clicked.
+
+## Why the widget runs under the target hostname
+
+hCaptcha binds a token to the site key and to the page origin, and a token minted on the wrong origin is refused by the target with "Captcha validation failed", even though the widget rendered and returned a token. Captain serves its own one-page widget host through a local proxy that answers for the target host over https, so the widget sees the origin the key expects. The certificate is self-signed per host, and the browser ignores certificate errors for it.
+
+That also means the token is worth nothing anywhere else: mint it for the host that will check it.
+
+## Limits
+
+- Drag challenges cost a round without an answer. With the default eight rounds a widget that only serves drags ends `rounds_exhausted`.
+- The widget, and not a documented API, decides what it asks; a redesign surfaces as `widget_unavailable` or `no_grid`, never as a wrong answer.
+- Some enterprise keys pass without a challenge. That is not an error: the run ends `success` with a token after zero rounds.
+- Tokens are short-lived: hCaptcha mentioned 120 seconds when the token was issued.
