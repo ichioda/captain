@@ -1,0 +1,44 @@
+---
+icon: recaptcha
+title: reCAPTCHA v3（测试版）
+description: recaptcha-v3 服务的任务字段和限制，该服务处于测试阶段。
+---
+
+`recaptcha-v3` 服务返回 reCAPTCHA v3 token。v3 没有题目，因此不使用模型。
+
+**该服务处于测试阶段。** Google 接受它的 token，但网站看到的分数尚未测量。正式使用前，请先在自己的网站上测试。
+
+## 示例
+
+```json
+{
+  "type": "recaptcha-v3",
+  "siteKey": "YOUR_SITE_KEY",
+  "domain": "example.com",
+  "action": "login"
+}
+```
+
+token 是 reCAPTCHA 响应字符串。每个任务需要 2 到 5 秒。
+
+## 字段
+
+| 字段 | 必填 | 说明 |
+|---|:-:|---|
+| `siteKey` | 是 | 网站的 reCAPTCHA v3 密钥 |
+| `domain` | 是 | 网站的主机名 |
+| `action` | | 网站调用 `grecaptcha.execute` 时使用的 action 名称。action 不同时，网站可能拒绝 token。 |
+| `proxy` | | 此任务使用的 HTTP 代理：`http://user:pass@host:port` |
+| `userAgent` | | 替换浏览器的 user agent |
+| `pace` | | 缩放鼠标和等待的延迟，最大 4，默认 1 |
+
+## 分数
+
+Google 为每个 token 给出 0.0（可能是机器人）到 1.0（可能是真人）的分数，每个网站自行设定最低分。只有网站能读取分数。Captain 返回 `success` 表示 Google 签发了 token，不代表分数足够高。
+
+## 限制
+
+- token 两分钟内有效，只能使用一次。
+- 不支持 reCAPTCHA Enterprise 密钥。
+- 密钥不属于该域名，或不是 v3 密钥时，任务以 `widget_unavailable` 结束。
+- 该服务尚未在代理下测试。

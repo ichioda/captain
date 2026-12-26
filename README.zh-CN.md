@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文 · [Русский](README.ru.md) · [文档](https://captain.udp.re/zh-cn/)
 
-**可扩展、模块化的开源验证码求解服务。** 通过一个 HTTP API，在真实浏览器中求解 reCAPTCHA v2、GeeTest v4 和 Cloudflare 质询，决策模型由你选择。一条命令即可安装，并自带 Web 面板。
+**可扩展、模块化的开源验证码求解服务。** 通过一个 HTTP API，在真实浏览器中求解 reCAPTCHA v2 和 v3（测试版）、GeeTest v4 和 Cloudflare 质询，决策模型由你选择。一条命令即可安装，并自带 Web 面板。
 
 ## 安装
 
@@ -53,10 +53,11 @@ irm https://captain.udp.re/install.ps1 | iex
 | 验证码 | 服务 | 服务器接受 | 中位耗时 | 每千次模型成本 |
 |---|---|:-:|:-:|:-:|
 | <img src="site/public/logos/recaptcha.svg" alt="" width="20" height="20" /> reCAPTCHA v2 图片网格 | `recaptcha-v2` | 48/50 | 15.9 s | $0.055 |
+| <img src="site/public/logos/recaptcha.svg" alt="" width="20" height="20" /> reCAPTCHA v3（测试版） | `recaptcha-v3` | 尚未测量 | 2 到 5 s | 不使用模型 |
 | <img src="site/public/logos/geetest.png" alt="" width="20" height="20" /> GeeTest v4 滑块 | `geetest-v4-slider` | 48/50 | 12.3 s | $0.027 |
 | <img src="site/public/logos/cloudflare.svg" alt="" width="20" height="20" /> Cloudflare 质询 | `cloudflare` | 3/3 | 9.8 s | 不使用模型 |
 
-reCAPTCHA 和 GeeTest 使用 `d1.3-ultra`，在公开演示页面上测试，Docker 中 10 个并发，每个任务使用一个住宅代理。Cloudflare 只是一次小规模测试：在一个公开演示页面上依次运行三个任务，未使用代理。另一个服务 `geetest-v4-slider-analysis` 直接分析保存的图片，不需要浏览器。
+reCAPTCHA 和 GeeTest 使用 `d1.3-ultra`，在公开演示页面上测试，Docker 中 10 个并发，每个任务使用一个住宅代理。Cloudflare 只是一次小规模测试：在一个公开演示页面上依次运行三个任务，未使用代理。reCAPTCHA v3 处于测试阶段：Google 接受它的 token，但网站看到的分数尚未测量。另一个服务 `geetest-v4-slider-analysis` 直接分析保存的图片，不需要浏览器。
 
 ## 快速开始
 
@@ -129,10 +130,11 @@ Invoke-RestMethod -Method Post 'http://127.0.0.1:8787/v1/tasks?wait=60' `
 | `type` | 必填字段 | token |
 |---|---|---|
 | [`recaptcha-v2`](https://captain.udp.re/zh-cn/captchas/recaptcha-v2/) | `siteKey`、`domain` | reCAPTCHA 响应 |
+| [`recaptcha-v3`](https://captain.udp.re/zh-cn/captchas/recaptcha-v3/)（测试版） | `siteKey`、`domain` | reCAPTCHA 响应 |
 | [`geetest-v4-slider`](https://captain.udp.re/zh-cn/captchas/geetest-v4-slider/) | `captchaId`、`domain` | 包含 GeeTest 校验所需值的 JSON |
 | [`cloudflare`](https://captain.udp.re/zh-cn/captchas/cloudflare/) | `url` | `cf_clearance` cookie 的值 |
 
-三者都支持 `proxy`。前两者还支持 `verifyEndpoint`：Captain 会先向目标站点校验 token，再返回结果。[API 参考](https://captain.udp.re/zh-cn/guides/api/)
+它们都支持 `proxy`。`recaptcha-v2` 和 `geetest-v4-slider` 还支持 `verifyEndpoint`：Captain 会先向目标站点校验 token，再返回结果。[API 参考](https://captain.udp.re/zh-cn/guides/api/)
 
 ## 模型
 

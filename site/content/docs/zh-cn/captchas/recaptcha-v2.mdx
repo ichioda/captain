@@ -52,4 +52,4 @@ token 是 reCAPTCHA 的响应字符串。
 
 - Google 经常拒绝看起来正确的答案并给出新题。在 50 次的基准测试中，每次求解平均 1.9 轮，最多 5 轮。
 - 同一地址反复尝试后，Google 会停止出题。测试中这发生在 9 到 17 次之后，任务随后以 `blocked` 失败。
-- 不支持音频题、隐形 reCAPTCHA 和 reCAPTCHA v3。
+- 不支持音频题和隐形 reCAPTCHA。v3 请使用 [`recaptcha-v3`](/zh-cn/captchas/recaptcha-v3/)。

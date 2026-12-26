@@ -7,6 +7,7 @@
     "./start/how-it-works",
     "---Captchas---",
     "./captchas/recaptcha-v2",
+    "./captchas/recaptcha-v3",
     "./captchas/geetest-v4-slider",
     "./captchas/slide-analysis",
     "./captchas/cloudflare",

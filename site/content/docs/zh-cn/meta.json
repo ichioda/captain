@@ -7,6 +7,7 @@
     "./start/how-it-works",
     "---验证码---",
     "./captchas/recaptcha-v2",
+    "./captchas/recaptcha-v3",
     "./captchas/geetest-v4-slider",
     "./captchas/slide-analysis",
     "./captchas/cloudflare",

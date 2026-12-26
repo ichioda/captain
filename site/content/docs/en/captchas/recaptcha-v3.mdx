@@ -1,0 +1,44 @@
+---
+icon: recaptcha
+title: reCAPTCHA v3 (beta)
+description: Task fields and limits for the recaptcha-v3 service, which is in beta.
+---
+
+The `recaptcha-v3` service returns a reCAPTCHA v3 token. v3 shows no puzzle, so no model is used.
+
+**This service is in beta.** Google accepts its tokens, but the score that sites see has not been measured. Test it on your own site before you rely on it.
+
+## Example
+
+```json
+{
+  "type": "recaptcha-v3",
+  "siteKey": "YOUR_SITE_KEY",
+  "domain": "example.com",
+  "action": "login"
+}
+```
+
+The token is the reCAPTCHA response string. A task takes 2 to 5 seconds.
+
+## Fields
+
+| Field | Required | Description |
+|---|:-:|---|
+| `siteKey` | Yes | The site's reCAPTCHA v3 key |
+| `domain` | Yes | The site's hostname |
+| `action` | | The action name from the site's `grecaptcha.execute` call. Sites can refuse a token with another action. |
+| `proxy` | | An HTTP proxy for this task: `http://user:pass@host:port` |
+| `userAgent` | | Replaces the browser's user agent |
+| `pace` | | Scales mouse and wait delays, up to 4. Default 1. |
+
+## The score
+
+Google gives each token a score from 0.0 (likely a bot) to 1.0 (likely a person), and each site sets its own minimum. Only the site can read the score. A `success` in Captain means that Google issued a token, not that the score is high enough.
+
+## Limits
+
+- A token is valid for two minutes and works once.
+- reCAPTCHA Enterprise keys are not supported.
+- A key that does not belong to the domain, or is not a v3 key, ends with `widget_unavailable`.
+- The service has not been tested with a proxy yet.

@@ -19,6 +19,12 @@ const CHALLENGES: Record<string, Challenge> = {
     about: 'Clicks the checkbox and answers the image grids.',
     docs: DOCS + '/captchas/recaptcha-v2/'
   },
+  'recaptcha-v3': {
+    name: 'reCAPTCHA v3 (beta)',
+    logo: recaptcha,
+    about: 'Returns a token without a puzzle. The site decides its score.',
+    docs: DOCS + '/captchas/recaptcha-v3/'
+  },
   'geetest-v4-slider': {
     name: 'GeeTest v4 slide',
     logo: geetest,
