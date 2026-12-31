@@ -24,6 +24,18 @@ Change both on the **Account** page. If you lose the password, set a new random 
 
 A new password signs out every browser. After five wrong passwords, sign-in is blocked for 30 seconds.
 
+### Two-factor sign-in
+
+You can ask for a code from an authenticator app after the password. It is off until you turn it on:
+
+1. On the **Account** page, choose **Set up** next to **Two-factor sign-in** and enter your password.
+2. Scan the QR code with an app such as Google Authenticator, Aegis or 1Password.
+3. Enter the code the app shows.
+
+Each code works once. After five wrong codes, no code is accepted for 15 minutes.
+
+If you lose the phone, set a new random password with the command above. This also turns two-factor sign-in off.
+
 ## Pages
 
 | Page | What you can do |
@@ -35,7 +47,7 @@ A new password signs out every browser. After five wrong passwords, sign-in is b
 | Browser | Choose what solves captchas: Patchright Chromium, the default, or [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium) (beta). The second is downloaded when you pick it, and needs an x64 processor. |
 | Proxy | Set and test the proxy that tasks use when they bring none of their own |
 | API keys | Create and delete keys, and require one on this machine too |
-| Account | Change the username and password |
+| Account | Change the username and password, and turn on two-factor sign-in |
 
 ### Logs
 
@@ -62,7 +74,7 @@ On a loopback address, requests need no key until you turn on **Require a key on
 
 ## Where settings are stored
 
-Settings are in `out/panel.json`, or in the file that `CAPTAIN_SETTINGS_FILE` names. The panel password and Captain's own API keys are stored as hashes. The proxy login and the model providers' keys are stored as plain text, because Captain has to send them. The panel never shows them again.
+Settings are in `out/panel.json`, or in the file that `CAPTAIN_SETTINGS_FILE` names. The panel password and Captain's own API keys are stored as hashes. The proxy login and the model providers' keys are stored as plain text, because Captain has to send them. So is the two-factor secret, because Captain has to check codes with it. The panel never shows them again.
 
 <Callout type="warn">
 

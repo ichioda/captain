@@ -41,6 +41,7 @@ The `captain` command downloads and runs new versions from `captain.udp.re` with
 | Data | Where it goes |
 |---|---|
 | Model keys | `out/panel.json` as plain text if you save them in the panel. Keys from the environment are not written to disk. |
+| The panel's two-factor secret | `out/panel.json` as plain text, if you turn two-factor sign-in on |
 | The API token | Read from the environment. Captain does not write it to disk. |
 | Captcha tokens | In memory until the task expires. Records hold only the length and a hash prefix. |
 | Run records | `out/`, including the target's hostname and site key |

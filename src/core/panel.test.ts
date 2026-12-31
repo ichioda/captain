@@ -19,6 +19,7 @@ import { decide, noul } from './model/decisions.js';
 import { parseModels, targetFor } from './model/providers.js';
 import { openSettings } from './settings.js';
 import { createTaskStore } from './tasks.js';
+import { totpCode, totpStep } from './totp.js';
 
 function harness(t: TestContext, requireAuth = false) {
   const dir = mkdtempSync(path.join(tmpdir(), 'captain-panel-test-'));
@@ -77,6 +78,15 @@ function harness(t: TestContext, requireAuth = false) {
     app, call, solve, settings, credentials, settingsFile, inputs,
     login: () => call('POST', '/login', credentials),
     advance: (ms: number) => { clock += ms; },
+    /** Turns two-factor sign-in on and returns what makes its codes. */
+    async twoFactor() {
+      await call('POST', '/login', credentials);
+      const { secret } = (await call('POST', '/two-factor', { currentPassword: credentials.password })).body;
+      const code = () => totpCode(secret, totpStep(clock));
+      assert.equal((await call('PUT', '/two-factor', { code: code() })).status, 200);
+      clock += 30_000;
+      return { secret: secret as string, code };
+    },
     setCookie: (value: string) => { cookie = value; },
     getCookie: () => cookie
   };
@@ -87,7 +97,8 @@ test('every panel route but login and session needs a session', async (t) => {
   for (const [method, route] of [
     ['GET', '/overview'], ['GET', '/logs'], ['GET', '/services'], ['PUT', '/services/fake'], ['GET', '/proxy'],
     ['PUT', '/proxy'], ['POST', '/proxy/test'], ['GET', '/keys'], ['POST', '/keys'], ['PUT', '/keys/required'],
-    ['DELETE', '/keys/x'], ['PUT', '/credentials'], ['POST', '/logout'], ['GET', '/nope']
+    ['DELETE', '/keys/x'], ['PUT', '/credentials'], ['POST', '/two-factor'],
+    ['PUT', '/two-factor'], ['DELETE', '/two-factor'], ['POST', '/logout'], ['GET', '/nope']
   ]) {
     assert.equal((await h.call(method, route, method === 'GET' ? undefined : {})).status, 401, method + ' ' + route);
   }
@@ -98,7 +109,7 @@ test('login sets a strict cookie, and logout, age and a new password end the ses
   const h = harness(t);
   const login = await h.login();
   assert.equal(login.status, 200);
-  assert.deepEqual(login.body, { username: h.credentials.username, generated: true });
+  assert.deepEqual(login.body, { username: h.credentials.username, generated: true, twoFactor: false });
   assert.match(login.setCookie ?? '', /HttpOnly/);
   assert.match(login.setCookie ?? '', /SameSite=Strict/);
   const cookie = h.getCookie();
@@ -141,10 +152,97 @@ test('credentials can be changed, with the current password', async (t) => {
   assert.equal((await h.call('PUT', '/credentials', { ...next, currentPassword: 'nope' })).status, 400);
   assert.equal((await h.call('PUT', '/credentials', { ...next, password: 'short', currentPassword: h.credentials.password })).status, 400);
   const changed = await h.call('PUT', '/credentials', { ...next, currentPassword: h.credentials.password });
-  assert.deepEqual(changed.body, { username: 'aya', generated: false });
+  assert.deepEqual(changed.body, { username: 'aya', generated: false, twoFactor: false });
   assert.equal((await h.call('GET', '/services')).status, 200);
   assert.equal((await h.login()).status, 401);
   assert.equal((await h.call('POST', '/login', next)).status, 200);
+});
+
+test('two-factor sign-in asks for a code, and each code works once', async (t) => {
+  const h = harness(t);
+  const { code } = await h.twoFactor();
+  assert.equal((await h.call('GET', '/session')).body.twoFactor, true);
+  h.setCookie('');
+  const asked = await h.login();
+  assert.deepEqual([asked.status, asked.body.code, asked.setCookie], [401, 'code_required', null]);
+  assert.equal((await h.call('GET', '/services')).status, 401);
+  // Without the right password, nothing says that a code is needed.
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, password: 'nope' })).body.code, 'unauthorized');
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, password: 'nope', code: code() })).status, 401);
+
+  const spaced = code().replace(/^.../, '$& ');
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, code: spaced })).status, 200);
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, code: code() })).status, 401, 'used before');
+  h.advance(30_000);
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, code: code() })).status, 200);
+});
+
+test('five wrong codes lock the codes, and the right password does not reset that', async (t) => {
+  const h = harness(t);
+  const { code } = await h.twoFactor();
+  const wrong = () => String((Number(code()) + 1) % 1_000_000).padStart(6, '0');
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await h.call('POST', '/login', { ...h.credentials, code: wrong() })).status, 401);
+    assert.equal((await h.login()).body.code, 'code_required');
+  }
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, code: code() })).status, 429);
+  h.advance(14 * 60_000);
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, code: code() })).status, 429);
+  h.advance(2 * 60_000);
+  assert.equal((await h.call('POST', '/login', { ...h.credentials, code: code() })).status, 200);
+});
+
+test('two-factor sign-in needs the password and a first code to turn on', async (t) => {
+  const h = harness(t);
+  await h.login();
+  const other = h.getCookie();
+  await h.login();
+  assert.equal((await h.call('PUT', '/two-factor', { code: '123456' })).status, 400, 'not started');
+  assert.equal((await h.call('POST', '/two-factor', { currentPassword: 'nope' })).status, 400);
+  const start = async () => (await h.call('POST', '/two-factor', { currentPassword: h.credentials.password })).body.secret as string;
+  const late = await start();
+  h.advance(11 * 60_000);
+  assert.equal((await h.call('PUT', '/two-factor', { code: totpCode(late, totpStep(Date.now() + 11 * 60_000)) })).status, 400, 'too late');
+  assert.equal((await h.call('PUT', '/two-factor', { code: 'x' })).status, 400);
+  assert.equal((await h.call('GET', '/session')).body.twoFactor, false);
+
+  await h.twoFactor();
+  assert.equal((await h.call('POST', '/two-factor', { currentPassword: h.credentials.password })).status, 409, 'already on');
+  h.setCookie(other);
+  assert.equal((await h.call('GET', '/services')).status, 401, 'other browsers are signed out');
+});
+
+test('two-factor sign-in survives a new password, and turns off with a code or from the machine', async (t) => {
+  const h = harness(t);
+  const { secret, code } = await h.twoFactor();
+  const next = { username: 'aya', password: 'a-long-password' };
+  assert.equal((await h.call('PUT', '/credentials', { ...next, currentPassword: h.credentials.password })).body.twoFactor, true);
+  assert.equal((await h.call('POST', '/login', next)).body.code, 'code_required');
+  assert.equal((await h.call('DELETE', '/two-factor', { currentPassword: 'nope', code: code() })).status, 400);
+  assert.equal((await h.call('DELETE', '/two-factor', { currentPassword: next.password, code: 'x' })).status, 400);
+  assert.ok(!JSON.stringify((await h.call('GET', '/session')).body).includes(secret));
+  assert.equal((await h.call('DELETE', '/two-factor', { currentPassword: next.password, code: code() })).body.twoFactor, false);
+  assert.equal((await h.call('POST', '/login', next)).status, 200);
+
+  const again = harness(t);
+  await again.twoFactor();
+  // As `captain password` does it, after the phone is lost.
+  const fresh = openSettings(again.settingsFile).resetCredentials();
+  assert.equal((await again.call('POST', '/login', fresh)).body.twoFactor, false);
+});
+
+test('a settings file from before two-factor sign-in still opens', async (t) => {
+  const h = harness(t);
+  const old = JSON.parse(readFileSync(h.settingsFile, 'utf8'));
+  delete old.admin.totp;
+  writeFileSync(h.settingsFile, JSON.stringify(old));
+  assert.equal((await h.login()).body.twoFactor, false);
+});
+
+test('the cookie is secure behind a proxy that ends HTTPS', async (t) => {
+  const h = harness(t);
+  assert.doesNotMatch((await h.login()).setCookie ?? '', /Secure/);
+  assert.match((await h.call('POST', '/login', h.credentials, { 'X-Forwarded-Proto': 'https' })).setCookie ?? '', /Secure/);
 });
 
 test('nothing readable is stored for passwords and keys', (t) => {

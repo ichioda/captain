@@ -30,6 +30,7 @@ export interface Overview extends Summary {
 export interface Account {
   username: string | null;
   generated?: boolean;
+  twoFactor?: boolean;
 }
 export interface ServiceInfo {
   id: string;
@@ -78,7 +79,7 @@ export interface LogRun extends RecentRun {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
@@ -100,7 +101,7 @@ export async function api<T>(route: string, method = 'GET', body?: unknown): Pro
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401 && route !== '/login') session.ended();
-    throw new ApiError(data?.message ?? `The request failed with status ${res.status}`, res.status);
+    throw new ApiError(data?.message ?? `The request failed with status ${res.status}`, res.status, data?.code);
   }
   return data as T;
 }

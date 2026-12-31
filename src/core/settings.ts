@@ -6,7 +6,7 @@
 // Limits:
 //   - the password and Captain's API keys are stored as hashes. The proxy URL
 //     and the model providers' keys are stored as they are, because Captain
-//     has to send them
+//     has to send them. So is the two-factor secret, which every code is made from
 //   - the file is read again when it changes on disk, so `captain password`
 //     works while the server runs. Two processes writing in the same moment
 //     can still lose one change
@@ -17,6 +17,7 @@ import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { matchTotp } from './totp.js';
 
 const keySchema = z.object({
   id: z.string(),
@@ -47,7 +48,14 @@ const modelSchema = z.object({
 const stateSchema = z.object({
   /** `generated` is true until someone picks their own password. */
   admin: z
-    .object({ username: z.string(), salt: z.string(), hash: z.string(), generated: z.boolean() })
+    .object({
+      username: z.string(),
+      salt: z.string(),
+      hash: z.string(),
+      generated: z.boolean(),
+      /** Two-factor sign-in. `lastStep` is the newest code used, which cannot be used again. */
+      totp: z.object({ secret: z.string(), lastStep: z.number() }).nullable().default(null)
+    })
     .nullable()
     .default(null),
   disabledServices: z.array(z.string()).default([]),
@@ -69,10 +77,18 @@ export interface Credentials {
 
 export interface Settings {
   read(): Readonly<State>;
-  /** Creates random credentials and returns them. This is the only time the password is readable. */
+  /**
+   * Creates random credentials and returns them. This is the only time the password is readable.
+   * Turns two-factor sign-in off, as this is the way back in after losing the phone.
+   */
   resetCredentials(): Credentials;
   setCredentials(credentials: Credentials): void;
   checkCredentials(credentials: Credentials): boolean;
+  /** Turns two-factor sign-in on once a code shows that the app has the secret. */
+  enableTotp(secret: string, code: string, now: number): boolean;
+  disableTotp(): void;
+  /** True when the code is right. Each code works once. */
+  useTotp(code: string, now: number): boolean;
   setServiceEnabled(id: string, enabled: boolean): void;
   setProxy(proxy: { enabled: boolean; url: string }): void;
   setModel(change: Partial<State['model']>): void;
@@ -132,9 +148,15 @@ export function openSettings(file: string): Settings {
     seen = '';
   }
 
-  function saveCredentials({ username, password }: Credentials, generated: boolean): void {
+  type Admin = NonNullable<State['admin']>;
+  function saveCredentials({ username, password }: Credentials, generated: boolean, totp: Admin['totp']): void {
     const salt = randomBytes(16).toString('hex');
-    write({ admin: { username, salt, hash: scrypt(password, salt).toString('hex'), generated } });
+    write({ admin: { username, salt, hash: scrypt(password, salt).toString('hex'), generated, totp } });
+  }
+
+  function saveTotp(totp: Admin['totp']): void {
+    const { admin } = read();
+    if (admin) write({ admin: { ...admin, totp } });
   }
 
   read();
@@ -143,16 +165,30 @@ export function openSettings(file: string): Settings {
     read,
     resetCredentials() {
       const credentials = { username: 'orca-' + randomInt(1000, 10_000), password: randomPassword() };
-      saveCredentials(credentials, true);
+      saveCredentials(credentials, true, null);
       return credentials;
     },
-    setCredentials: (credentials) => saveCredentials(credentials, false),
+    setCredentials: (credentials) => saveCredentials(credentials, false, read().admin?.totp ?? null),
     checkCredentials({ username, password }) {
       const { admin } = read();
       if (!admin) return false;
       // Both are always compared, so the answer's timing says nothing about the name.
       const passwordOk = timingSafeEqual(scrypt(password, admin.salt), Buffer.from(admin.hash, 'hex'));
       return same(username, admin.username) && passwordOk;
+    },
+    enableTotp(secret, code, now) {
+      const lastStep = matchTotp(secret, code, now);
+      if (lastStep === null) return false;
+      saveTotp({ secret, lastStep });
+      return true;
+    },
+    disableTotp: () => saveTotp(null),
+    useTotp(code, now) {
+      const totp = read().admin?.totp;
+      const lastStep = totp ? matchTotp(totp.secret, code, now, totp.lastStep) : null;
+      if (!totp || lastStep === null) return false;
+      saveTotp({ ...totp, lastStep });
+      return true;
     },
     setServiceEnabled(id, enabled) {
       const others = read().disabledServices.filter((service) => service !== id);

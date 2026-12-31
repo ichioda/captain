@@ -35,7 +35,7 @@ Have [Docker](https://docs.docker.com/get-started/get-docker/) running first. Th
 | Models | Save provider keys, load their model lists and set the default model |
 | Proxy | Set and test the proxy for tasks that bring none of their own |
 | API keys | Create and delete keys, and require one on this machine too |
-| Account | Change the username and password |
+| Account | Change the username and password, and turn on two-factor sign-in |
 
 The screenshots show sample data, not benchmark results. [More about the panel](https://captain.udp.re/guides/panel/)
 

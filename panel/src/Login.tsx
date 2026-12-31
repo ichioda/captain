@@ -1,7 +1,8 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Button, Input, Text } from '@cloudflare/kumo';
-import { api, type Account } from './api';
+import { api, ApiError, type Account } from './api';
 import logo from './assets/logo.png';
+import { CodeInput } from './CodeInput';
 import { useDark } from './theme';
 
 const AsciiSea = lazy(() => import('./scene/AsciiSea'));
@@ -10,6 +11,8 @@ export function Login({ onSignedIn }: { onSignedIn: (account: Account) => void }
   const dark = useDark();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  /** Null until the server asks for a code. */
+  const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -17,9 +20,11 @@ export function Login({ onSignedIn }: { onSignedIn: (account: Account) => void }
     event.preventDefault();
     setBusy(true);
     try {
-      onSignedIn(await api<Account>('/login', 'POST', { username: username.trim(), password }));
+      onSignedIn(await api<Account>('/login', 'POST', { username: username.trim(), password, code: code ?? undefined }));
     } catch (err) {
-      setError((err as Error).message);
+      const asked = err instanceof ApiError && err.code === 'code_required';
+      setError(asked ? '' : (err as Error).message);
+      if (asked || code !== null) setCode('');
       setBusy(false);
     }
   };
@@ -38,23 +43,27 @@ export function Login({ onSignedIn }: { onSignedIn: (account: Account) => void }
               <img src={logo} alt="" className="size-12" />
               <span>Captain</span>
             </h1>
-            <Text variant="secondary">Sign in with the username and password the installer showed you.</Text>
+            <Text variant="secondary">{code === null ? 'Sign in with the username and password the installer showed you.' : 'Your password is right. One more step.'}</Text>
           </div>
           <div className="grid gap-5">
-            <Input label="Username" autoComplete="username" autoFocus required value={username} onChange={(e) => setUsername(e.target.value)} />
-            <Input type="password"
-              label="Password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              error={error || undefined}
-              variant={error ? 'error' : 'default'}
-            />
+            {code === null ? (
+              <>
+                <Input label="Username" autoComplete="username" autoFocus required value={username} onChange={(e) => setUsername(e.target.value)} />
+                <Input type="password"
+                  label="Password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  error={error || undefined}
+                  variant={error ? 'error' : 'default'}
+                />
+              </>
+            ) : <CodeInput value={code} onChange={setCode} error={error || undefined} autoFocus />}
           </div>
           <Button type="submit" variant="primary" size="lg" loading={busy} className="justify-center">Sign in</Button>
           <Text variant="secondary">
-            Lost the password? Run <span className="font-mono text-[0.9em]">captain password</span> on the machine Captain runs on to get a new one.
+            Lost the {code === null ? 'password' : 'phone'}? Run <span className="font-mono text-[0.9em]">captain password</span> on the machine Captain runs on to get a new {code === null ? 'one' : 'password without a code'}.
           </Text>
         </form>
       </div>

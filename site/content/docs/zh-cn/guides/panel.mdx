@@ -24,6 +24,18 @@ Captain 运行时，会在 `http://127.0.0.1:8787/panel/` 提供 Web 面板。
 
 更换密码后，所有浏览器都会退出登录。连续输错五次密码后，30 秒内无法登录。
 
+### 两步验证
+
+可以要求在输入密码后再输入身份验证器应用中的验证码。此功能默认关闭，开启步骤如下：
+
+1. 在 **Account** 页面，点击 **Two-factor sign-in** 旁边的 **Set up**，然后输入密码。
+2. 用 Google Authenticator、Aegis 或 1Password 等应用扫描二维码。
+3. 输入应用显示的验证码。
+
+每个验证码只能使用一次。连续输错五次验证码后，15 分钟内不接受任何验证码。
+
+如果手机丢失，用上面的命令重新生成一个随机密码，两步验证也会随之关闭。
+
 ## 页面
 
 | 页面 | 用途 |
@@ -35,7 +47,7 @@ Captain 运行时，会在 `http://127.0.0.1:8787/panel/` 提供 Web 面板。
 | Browser | 选择用于求解的浏览器：默认的 Patchright Chromium，或 [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)（测试版）。后者在选中时才会下载，并且需要 x64 处理器。 |
 | Proxy | 设置并测试默认代理，供没有自带代理的任务使用 |
 | API keys | 创建和删除密钥，也可以要求本机请求提供密钥 |
-| Account | 修改用户名和密码 |
+| Account | 修改用户名和密码，开启两步验证 |
 
 ### Logs
 
@@ -62,7 +74,7 @@ Captain 运行时，会在 `http://127.0.0.1:8787/panel/` 提供 Web 面板。
 
 ## 设置保存在哪里
 
-设置保存在 `out/panel.json`，也可以用 `CAPTAIN_SETTINGS_FILE` 指定其他文件。面板密码和 Captain 自己的 API 密钥只保存哈希值。代理的登录信息和模型服务方的密钥以明文保存，因为 Captain 需要发送它们。面板不会再次显示这些内容。
+设置保存在 `out/panel.json`，也可以用 `CAPTAIN_SETTINGS_FILE` 指定其他文件。面板密码和 Captain 自己的 API 密钥只保存哈希值。代理的登录信息和模型服务方的密钥以明文保存，因为 Captain 需要发送它们。两步验证的密钥也以明文保存，因为 Captain 需要用它核对验证码。面板不会再次显示这些内容。
 
 <Callout type="warn">
 

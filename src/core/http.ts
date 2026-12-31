@@ -53,6 +53,7 @@ export interface ApiOptions {
 const STATUS_BY_CODE: Record<ErrorCode, ContentfulStatusCode> = {
   invalid_request: 400,
   unauthorized: 401,
+  code_required: 401,
   service_disabled: 403,
   rate_limited: 429,
   not_found: 404,

@@ -2,12 +2,13 @@
 //
 // Limits:
 //   - one admin account. Sessions are in memory, so a restart signs everyone out,
-//     and so does a new password
+//     and so does a new password or a change of two-factor sign-in
 //   - every changing request needs the X-Captain-Panel header. A page on another
 //     origin cannot send it without a CORS preflight, which nothing here answers.
 //     SameSite alone would let another port on localhost through
 //   - wrong passwords are limited for everyone together, so someone who keeps
-//     guessing can also keep the admin out for that time
+//     guessing can also keep the admin out for that time. Wrong codes have a longer
+//     limit of their own, which only someone with the password can reach
 //   - the overview and the logs read whole record files, once per change
 // ponytail: whole-file reads; move to an index if the records reach hundreds of MB
 
@@ -27,6 +28,7 @@ import { upstreamAuthHeader } from './proxy.js';
 import { BROWSERS, PROVIDERS, type Provider, type Settings } from './settings.js';
 import { readRecords } from './stats.js';
 import { describeIssues, type TaskStore } from './tasks.js';
+import { newTotpSecret, totpUri } from './totp.js';
 
 export interface PanelOptions {
   settings: Settings;
@@ -45,6 +47,9 @@ const COOKIE = 'captain_session';
 const SESSION_MS = 7 * 24 * 3_600_000;
 const MAX_FAILURES = 5;
 const LOCK_MS = 30_000;
+const CODE_LOCK_MS = 15 * 60_000;
+/** How long a new two-factor secret waits for its first code. */
+const SETUP_MS = 10 * 60_000;
 const RECENT_RUNS = 240;
 const HOUR = 3_600_000;
 const RANGES = {
@@ -69,7 +74,12 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer'
 };
 
-const loginSchema = z.object({ username: z.string().max(200), password: z.string().max(200) }).strict();
+// Apps show codes as "123 456".
+const codeSchema = z.string().max(20).transform((code) => code.replace(/\s/g, ''));
+const loginSchema = z.object({ username: z.string().max(200), password: z.string().max(200), code: codeSchema.optional() }).strict();
+const setupSchema = z.object({ currentPassword: z.string().max(200) }).strict();
+const confirmSchema = z.object({ code: codeSchema }).strict();
+const disableSchema = z.object({ currentPassword: z.string().max(200), code: codeSchema }).strict();
 const credentialsSchema = z
   .object({
     currentPassword: z.string().max(200),
@@ -196,15 +206,37 @@ function testProxy(proxy: string): Promise<{ ok: boolean; ms: number; message: s
   });
 }
 
+/** Counts wrong tries, and refuses more of them for a while after five. */
+function limiter(now: () => number, lockMs: number, message: string) {
+  let failures = 0;
+  let lockedUntil = 0;
+  return (check: () => boolean): boolean => {
+    if (now() < lockedUntil) throw new AppError('rate_limited', message, { retryable: true });
+    if (check()) {
+      failures = 0;
+      return true;
+    }
+    if (++failures >= MAX_FAILURES) {
+      failures = 0;
+      lockedUntil = now() + lockMs;
+    }
+    return false;
+  };
+}
+
 export function createPanel(options: PanelOptions): Hono {
   const { settings, store, services, browsers } = options;
   const now = options.now ?? Date.now;
   const assets = loadAssets(options.assetsDir);
-  // A session belongs to the password it was opened with, by that password's salt.
-  const sessions = new Map<string, { until: number; salt: string | undefined }>();
-  const salt = (): string | undefined => settings.read().admin?.salt;
-  let failures = 0;
-  let lockedUntil = 0;
+  // A session belongs to the sign-in it was opened with: that password's salt and the two-factor secret.
+  const sessions = new Map<string, { until: number; signIn: string }>();
+  const signIn = (): string => {
+    const { admin } = settings.read();
+    return `${admin?.salt}:${admin?.totp?.secret}`;
+  };
+  const limitPasswords = limiter(now, LOCK_MS, 'Too many wrong passwords. Try again in 30 seconds');
+  const limitCodes = limiter(now, CODE_LOCK_MS, 'Too many wrong codes. Try again in 15 minutes');
+  let setup: { secret: string; until: number } | null = null;
 
   const cache = new Map<string, { stamp: string; runs: Run[] }>();
   /** Every recorded run, newest first. */
@@ -238,40 +270,35 @@ export function createPanel(options: PanelOptions): Hono {
   function startSession(c: Context): void {
     for (const [id, session] of sessions) if (session.until < now()) sessions.delete(id);
     const id = randomBytes(32).toString('base64url');
-    sessions.set(id, { until: now() + SESSION_MS, salt: salt() });
+    sessions.set(id, { until: now() + SESSION_MS, signIn: signIn() });
     setCookie(c, COOKIE, id, {
       httpOnly: true,
       sameSite: 'Strict',
       path: '/panel',
-      secure: new URL(c.req.url).protocol === 'https:',
+      // A proxy in front ends HTTPS and says so. Someone who fakes the header only loses their own cookie.
+      secure: new URL(c.req.url).protocol === 'https:' || c.req.header('X-Forwarded-Proto') === 'https',
       maxAge: SESSION_MS / 1000
     });
   }
 
   function signedIn(c: Context): boolean {
     const session = sessions.get(getCookie(c, COOKIE) ?? '');
-    return session !== undefined && session.until > now() && session.salt === salt();
+    return session !== undefined && session.until > now() && session.signIn === signIn();
   }
 
   function account(): Record<string, unknown> {
     const { admin } = settings.read();
-    return { username: admin?.username, generated: admin?.generated };
+    return { username: admin?.username, generated: admin?.generated, twoFactor: Boolean(admin?.totp) };
   }
 
-  /** Runs a password check, within the limit on wrong ones. */
-  function checkPassword(credentials: { username: string; password: string }): boolean {
-    if (now() < lockedUntil) {
-      throw new AppError('rate_limited', 'Too many wrong passwords. Try again in 30 seconds', { retryable: true });
+  const checkPassword = (credentials: { username: string; password: string }): boolean =>
+    limitPasswords(() => settings.checkCredentials(credentials));
+  const checkCode = (code: string): boolean => limitCodes(() => settings.useTotp(code, now()));
+
+  function requireCurrentPassword(password: string): void {
+    if (!checkPassword({ username: settings.read().admin?.username ?? '', password })) {
+      throw new AppError('invalid_request', 'The current password is wrong');
     }
-    if (settings.checkCredentials(credentials)) {
-      failures = 0;
-      return true;
-    }
-    if (++failures >= MAX_FAILURES) {
-      failures = 0;
-      lockedUntil = now() + LOCK_MS;
-    }
-    return false;
   }
 
   const api = new Hono();
@@ -289,7 +316,12 @@ export function createPanel(options: PanelOptions): Hono {
   api.get('/session', (c) => c.json(signedIn(c) ? account() : { username: null }));
 
   api.post('/login', async (c) => {
-    if (!checkPassword(await body(c, loginSchema))) throw new AppError('unauthorized', 'Wrong username or password');
+    const { code, ...credentials } = await body(c, loginSchema);
+    if (!checkPassword(credentials)) throw new AppError('unauthorized', 'Wrong username or password');
+    if (settings.read().admin?.totp) {
+      if (!code) throw new AppError('code_required', 'Enter the code from your authenticator app');
+      if (!checkCode(code)) throw new AppError('unauthorized', 'Wrong code, or one that was already used');
+    }
     startSession(c);
     return c.json(account());
   });
@@ -302,12 +334,37 @@ export function createPanel(options: PanelOptions): Hono {
 
   api.put('/credentials', async (c) => {
     const input = await body(c, credentialsSchema);
-    const username = settings.read().admin?.username ?? '';
-    if (!checkPassword({ username, password: input.currentPassword })) {
-      throw new AppError('invalid_request', 'The current password is wrong');
-    }
+    requireCurrentPassword(input.currentPassword);
     settings.setCredentials({ username: input.username, password: input.password });
     // This ends every session, so open a new one for this browser.
+    startSession(c);
+    return c.json(account());
+  });
+
+  // Two-factor sign-in is turned on in two steps, so that a secret no app holds cannot lock anyone out.
+  api.post('/two-factor', async (c) => {
+    requireCurrentPassword((await body(c, setupSchema)).currentPassword);
+    const { admin } = settings.read();
+    if (!admin || admin.totp) throw new AppError('conflict', 'Two-factor sign-in is already on');
+    setup = { secret: newTotpSecret(), until: now() + SETUP_MS };
+    return c.json({ secret: setup.secret, uri: totpUri(setup.secret, admin.username) });
+  });
+
+  api.put('/two-factor', async (c) => {
+    const { code } = await body(c, confirmSchema);
+    if (!setup || setup.until < now()) throw new AppError('invalid_request', 'This took too long. Start again');
+    if (!settings.enableTotp(setup.secret, code, now())) throw new AppError('invalid_request', 'Wrong code');
+    setup = null;
+    // This ends every session, so open a new one for this browser.
+    startSession(c);
+    return c.json(account());
+  });
+
+  api.delete('/two-factor', async (c) => {
+    const { currentPassword, code } = await body(c, disableSchema);
+    requireCurrentPassword(currentPassword);
+    if (!checkCode(code)) throw new AppError('invalid_request', 'Wrong code, or one that was already used');
+    settings.disableTotp();
     startSession(c);
     return c.json(account());
   });

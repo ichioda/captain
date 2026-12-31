@@ -15,6 +15,7 @@
 export type ErrorCode =
   | 'invalid_request'
   | 'unauthorized'
+  | 'code_required'
   | 'not_found'
   | 'gone'
   | 'service_disabled'

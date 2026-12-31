@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Input, LayerCard } from '@cloudflare/kumo';
 import { api, useAction, type Account } from '../api';
 import { Page } from '../Page';
+import { TwoFactor } from './TwoFactor';
 
 export function AccountPage({ account, onAccount }: { account: Account; onAccount: (account: Account) => void }) {
   const [username, setUsername] = useState(account.username ?? '');
@@ -28,6 +29,7 @@ export function AccountPage({ account, onAccount }: { account: Account; onAccoun
         </LayerCard>
         <Button type="submit" variant="primary" className="w-fit" loading={busy}>Change sign-in</Button>
       </form>
+      <TwoFactor account={account} onAccount={onAccount} />
     </Page>
   );
 }

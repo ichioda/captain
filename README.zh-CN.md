@@ -35,7 +35,7 @@ irm https://captain.udp.re/install.ps1 | iex
 | Models | 保存提供商密钥，加载模型列表，设置默认模型 |
 | Proxy | 设置并测试代理，供未自带代理的任务使用 |
 | API keys | 创建和删除密钥，也可要求本机请求携带密钥 |
-| Account | 修改用户名和密码 |
+| Account | 修改用户名和密码，开启两步验证 |
 
 截图使用示例数据，不是基准测试结果。[进一步了解面板](https://captain.udp.re/zh-cn/guides/panel/)
 
