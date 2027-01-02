@@ -36,7 +36,7 @@ import { config, type GridSize, type SolverMethod } from '../../../core/config.j
 import type { Progress } from '../../../core/contract.js';
 import { humanClickBox, randomDelay } from '../../../core/humanize.js';
 import { addUsage, emptyUsage, type Usage } from '../../../core/usage.js';
-import { isLiquidApi } from '../../../core/model/decisions.js';
+import { isChatApi, isLiquidApi } from '../../../core/model/decisions.js';
 import {
   bframe,
   buttonKind,
@@ -636,9 +636,9 @@ export async function solveChallenge(options: SolveOptions): Promise<SolveResult
       // A 4x4 "squares" round asks for every square holding part of an object,
       // which is a region question. Without an explicit method the round picks
       // the variant's default: config.method4x4, boxes by default.
-      // Decisions v1 answers one box per question, so boxes falls back to
-      // positional there.
-      const default4x4 = config.method4x4 === 'boxes' && !isLiquidApi() ? 'positional' : config.method4x4;
+      // Decisions v1 answers one box per question and the chat format none,
+      // so boxes falls back to positional there.
+      const default4x4 = config.method4x4 === 'boxes' && (!isLiquidApi() || isChatApi()) ? 'positional' : config.method4x4;
       const roundMethod = options.method ?? (grid === '4x4' ? default4x4 : config.modelMethod);
 
       const passes: RoundPass[] = [];

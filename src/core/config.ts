@@ -12,6 +12,8 @@
 
 import path from 'node:path';
 
+const MODEL_APIS = ['decisions', 'chat'] as const;
+
 function num(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -24,6 +26,15 @@ function bool(name: string, fallback: boolean): boolean {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
   return raw === '1' || raw.toLowerCase() === 'true';
+}
+
+function oneOf<T extends string>(name: string, values: readonly T[], fallback: T): T {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  if (!(values as readonly string[]).includes(raw)) {
+    throw new Error('invalid value for ' + name + ': ' + raw + ' (expected ' + values.join(' or ') + ')');
+  }
+  return raw as T;
 }
 
 export const config = {
@@ -54,6 +65,12 @@ export const config = {
   modelUrl: process.env.CAPTAIN_MODEL_URL ?? 'https://api.liquid.ai',
   // Pinned: the model id is a literal, never an alias like d1:latest.
   modelId: process.env.CAPTAIN_MODEL ?? 'd1.2',
+  // The wire format of every model call. `decisions` (the default) is the
+  // Decisions API above. `chat` sends one OpenAI Chat Completions request per
+  // call to {CAPTAIN_MODEL_URL}/v1/chat/completions and reads the answers back
+  // from the reply's JSON, for vision chat models; it answers `noul` questions
+  // only (see core/model/decisions.ts).
+  modelApi: oneOf('CAPTAIN_MODEL_API', MODEL_APIS, 'decisions'),
   // Per attempt. A healthy call answers in 0.3-3 s; a sick one hangs to a 504
   // at ~21 s or a 500 at ~10 s (measured 2026-12-10), so a short cut-off plus
   // the retry beats waiting: worst call 35 s -> 6 s, mean 6.2 s -> 1.5 s.
@@ -144,5 +161,6 @@ export function withConfig(overrides: Partial<Config>): Config {
   return { ...config, ...overrides };
 }
 
+export type ModelApi = (typeof MODEL_APIS)[number];
 export type SolverMethod = 'positional' | 'perTile' | 'ensemble' | 'boxes';
 export type GridSize = '3x3' | '4x4';

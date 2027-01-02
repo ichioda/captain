@@ -79,3 +79,30 @@ On every Decisions API host, Captain:
 - scales images up to at least 300 px on the short side, because some models reject smaller ones
 - asks about 4x4 reCAPTCHA grids tile by tile, because the API returns one box per question
 - treats a question the model refuses as unanswered
+
+## Use a chat model
+
+With `CAPTAIN_MODEL_API=chat`, Captain calls the model through the [OpenAI Chat Completions API](https://platform.openai.com/docs/api-reference/chat) instead, so any OpenAI-compatible server with a vision model can answer. The default is `decisions`, which is everything above.
+
+```ini
+CAPTAIN_MODEL_API=chat
+CAPTAIN_MODEL_URL=http://127.0.0.1:8000/v1
+CAPTAIN_MODEL=your-vision-model
+CAPTAIN_MODEL_TIMEOUT_MS=30000
+```
+
+For each call, Captain:
+
+- sends one `POST /v1/chat/completions`. `CAPTAIN_MODEL_URL` may end in `/v1` or not, and `https://openrouter.ai` becomes `https://openrouter.ai/api/v1`
+- puts the images in the user message as `image_url` parts, scaled up to at least 300 px on the short side, with temperature 0
+- lists each question's id, instructions and criteria, and asks for one JSON object that maps each id to the probability of yes
+- reads that object even inside a Markdown code block or between sentences, clamps each value to 0..1, and treats a missing id as unanswered
+- sends the key saved on the Models page, or the host's environment key, as a bearer token
+
+The timeout, retries and error handling are the same as with the Decisions API. The run record counts input tokens only, and the cost is the one the server reports, or zero on your own server. In the panel, your own server's model list comes from `GET /v1/models` and shows every model it serves.
+
+Limits:
+
+- Only yes/no questions (`noul`) are asked. A question that needs boxes gets no answer, so 4x4 reCAPTCHA grids are asked tile by tile, and GeeTest puzzles with icons in order are not solved.
+- A chat model writes its answer as text. General vision chat models are usually slower and less accurate than decision models, and a small timeout such as the default 5 seconds is often too short for them.
+- The model id must still be pinned, as described above.

@@ -7,12 +7,14 @@
 //   - the lists come from each provider and hold decision models that read
 //     images. That a model is listed does not mean it solves captchas well
 //   - a list is kept for ten minutes
+//   - with CAPTAIN_MODEL_API=chat, your own server's list comes from the
+//     OpenAI-compatible GET /v1/models, and holds every model it serves
 
 import { config } from '../config.js';
 import { AppError } from '../errors.js';
 import { rememberSecret } from '../records.js';
 import type { ModelChoice, Provider, Settings } from '../settings.js';
-import { isPinned, reachable, type ModelTarget } from './decisions.js';
+import { isChatApi, isPinned, openAiBase, reachable, type ModelTarget } from './decisions.js';
 
 export interface ListedModel {
   id: string;
@@ -28,6 +30,13 @@ const LIST_PATHS = {
   custom: '/api/v1/models'
 };
 const LIST_MS = 10 * 60_000;
+
+// Where a provider's model list is. Your own server speaking the chat format
+// lists its models at {base}/v1/models.
+function listRoute(provider: Provider, base: string): { base: string; route: string } {
+  if (provider === 'custom' && isChatApi()) return { base: openAiBase(base), route: '/models' };
+  return { base, route: LIST_PATHS[provider] };
+}
 
 function envProvider(): Provider {
   const host = new URL(config.modelUrl).hostname;
@@ -82,8 +91,8 @@ async function get(base: string, route: string, key: string): Promise<Response> 
 /** Refuses a key that the provider refuses. A provider that is down does not block saving. */
 export async function checkKey(provider: Provider, url: string, key: string): Promise<void> {
   // OpenRouter's model list is public, so it says nothing about the key.
-  const route = provider === 'openrouter' ? '/api/v1/key' : LIST_PATHS[provider];
-  const res = await get(url, route, key).catch(() => null);
+  const list = listRoute(provider, url);
+  const res = await (provider === 'openrouter' ? get(url, '/api/v1/key', key) : get(list.base, list.route, key)).catch(() => null);
   await res?.body?.cancel();
   if (res?.status === 401 || res?.status === 403) throw new AppError('invalid_request', 'The provider refused this key');
 }
@@ -121,7 +130,8 @@ export async function listModels(settings: Settings, provider: Provider, refresh
   const id = base + '\n' + key;
   const known = lists.get(id);
   if (known && !refresh && Date.now() - known.at < LIST_MS) return known.models;
-  const res = await get(base, LIST_PATHS[provider], key);
+  const list = listRoute(provider, base);
+  const res = await get(list.base, list.route, key);
   if (!res.ok) {
     await res.body?.cancel();
     throw new AppError('model_unavailable', res.status === 401 || res.status === 403

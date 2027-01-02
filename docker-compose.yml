@@ -40,6 +40,8 @@ services:
       # http://host.docker.internal:8765 is model/server.py on the host (d1-2B).
       CAPTAIN_MODEL_URL: ${CAPTAIN_MODEL_URL:-https://api.liquid.ai}
       CAPTAIN_MODEL: ${CAPTAIN_MODEL:-d1.3-ultra}
+      # chat: call an OpenAI-compatible vision chat model instead.
+      CAPTAIN_MODEL_API: ${CAPTAIN_MODEL_API:-decisions}
       LIQUID_API_KEY: ${LIQUID_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       CAPTAIN_MODEL_TIMEOUT_MS: ${CAPTAIN_MODEL_TIMEOUT_MS:-5000}
