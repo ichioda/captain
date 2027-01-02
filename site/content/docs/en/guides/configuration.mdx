@@ -13,6 +13,7 @@ Captain reads its settings from environment variables when it starts. Restart it
 |---|---|---|
 | `CAPTAIN_MODEL_URL` | `https://api.liquid.ai` | Model host, unless you pick a model in the panel. See [Choose a model](/guides/models/). |
 | `CAPTAIN_MODEL` | `d1.2` | Exact model id. The installer uses `liquid/d1.3` on OpenRouter, and Compose `d1.3-ultra`. |
+| `CAPTAIN_MODEL_API` | `decisions` | `chat` calls every host with the OpenAI Chat Completions API instead of the Decisions API. See [Use a chat model](/guides/models/#use-a-chat-model). |
 | `OPENROUTER_API_KEY` | | Required for openrouter.ai |
 | `LIQUID_API_KEY` | | Required for api.liquid.ai |
 | `CAPTAIN_MODEL_TIMEOUT_MS` | `5000` | Time limit for one attempt |

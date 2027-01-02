@@ -153,6 +153,21 @@ These are the best results from 25 live reCAPTCHA tasks per model on OpenRouter:
 
 [All model results](https://captain.udp.re/models/)
 
+### OpenAI-compatible chat models
+
+Captain can also call a vision model through the OpenAI Chat Completions API, served by any OpenAI-compatible server. Set `CAPTAIN_MODEL_API=chat`:
+
+```ini
+CAPTAIN_MODEL_API=chat
+CAPTAIN_MODEL_URL=http://127.0.0.1:8000/v1
+CAPTAIN_MODEL=your-vision-model
+CAPTAIN_MODEL_TIMEOUT_MS=30000
+```
+
+Captain then sends `POST /v1/chat/completions` with the images and the questions, and reads a JSON object of probabilities from the reply. A URL with or without `/v1` works, and a key saved for your server on the Models page is sent as a bearer token. The default, `decisions`, changes nothing.
+
+Chat models answer yes/no questions only, so services that need boxes get no box, and they are usually slower and less accurate than decision models. [Choose a model](https://captain.udp.re/guides/models/#use-a-chat-model) has the details.
+
 ## Scale it
 
 Captain solves one captcha at a time until you raise the limit. Add this line to `~/.captain/.env`, then restart Captain:

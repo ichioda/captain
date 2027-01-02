@@ -9,6 +9,12 @@
 //   - Liquid's own API (POST /decisions/v1/systemone) for api.liquid.ai,
 //     where the d1 benchmarks ran.
 //
+// With CAPTAIN_MODEL_API=chat, every host is called with the OpenAI Chat
+// Completions format instead (POST /v1/chat/completions), for vision chat
+// models: the questions go in the prompt, and the model replies with one JSON
+// object mapping each question id to a probability. That is generated text,
+// so it is slower and usually less accurate than a decision model's answer.
+//
 // withModel() picks the address, the model and the key for everything called
 // inside it (see providers.ts). Without it they come from the environment at
 // call time: OPENROUTER_API_KEY or LIQUID_API_KEY by host; none for other
@@ -26,12 +32,19 @@
 //     reCAPTCHA tiles are about 100 px. Boxes are fractions, so they hold.
 //   - a refused question (Decisions v1 {"type":"refusal"}) is left out of
 //     the answers, so callers see it as unanswered
+//   - the chat format answers `noul` questions only. A `boxes` question is
+//     not sent and stays unanswered, as on a Decisions v1 host without boxes;
+//     a call with no `noul` question makes no request. An id missing from the
+//     reply is unanswered too, and a value is clamped to [0, 1]
+//   - in the chat format, images are scaled up to MIN_SIDE as on Decisions v1,
+//     output tokens are not counted, and the cost is the provider's figure
+//     when the reply carries one
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import { AppError } from '../errors.js';
-import { usageFrom, type Usage } from '../usage.js';
+import { emptyUsage, usageFrom, type Usage } from '../usage.js';
 
 export interface Criteria {
   true: string;
@@ -112,6 +125,9 @@ const target = (): ModelTarget => chosen.getStore() ?? { url: config.modelUrl, m
 function host(): string {
   return URL.canParse(target().url) ? new URL(target().url).hostname : '';
 }
+
+// True when calls use the OpenAI Chat Completions format (CAPTAIN_MODEL_API=chat).
+export const isChatApi = (): boolean => config.modelApi === 'chat';
 
 // Liquid's own API speaks its native format; every other host speaks
 // Decisions v1.
@@ -278,7 +294,17 @@ async function backoff(attempt: number): Promise<void> {
 export const reachable = (url: string): string =>
   config.publishedHost ? url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i, '$1host.docker.internal') : url;
 
+// The OpenAI-compatible base, ending in /v1. A base that already ends in /v1
+// is kept as it is; OpenRouter serves it under /api/v1.
+export function openAiBase(url: string): string {
+  const base = reachable(url).replace(/\/+$/, '');
+  if (/\/v1$/i.test(base)) return base;
+  const name = URL.canParse(base) ? new URL(base).hostname : '';
+  return base + (/(^|\.)openrouter\.ai$/.test(name) ? '/api/v1' : '/v1');
+}
+
 export function endpoint(): string {
+  if (isChatApi()) return openAiBase(target().url) + '/chat/completions';
   const base = reachable(target().url).replace(/\/+$/, '');
   return base + (isLiquidApi() ? '/decisions/v1/systemone' : '/api/v1/decisions');
 }
@@ -301,6 +327,92 @@ export function requestBody(options: DecideOptions): Record<string, unknown> {
   return { model: target().model, state: state.length > 0 ? state : '', questions };
 }
 
+const CHAT_SYSTEM = 'You look at images and answer yes-or-no questions about them. '
+  + 'Reply with one JSON object and nothing else: its keys are the question ids, and each value is '
+  + 'the probability, a number from 0 to 1, that the answer is yes.';
+
+// The chat request: the noul questions as text, then the images as image_url
+// parts. Temperature 0 keeps a repeated question close to its first answer.
+export function chatBody(options: DecideOptions): Record<string, unknown> {
+  const lines: string[] = [];
+  const ids: string[] = [];
+  for (const [name, q] of Object.entries(options.questions)) {
+    if (q.type !== 'noul') continue;
+    ids.push(name);
+    lines.push('- ' + name + ': ' + q.instructions);
+    if (q.criteria) {
+      lines.push('  yes means: ' + q.criteria.true);
+      lines.push('  no means: ' + q.criteria.false);
+    }
+  }
+  const text = [
+    ...(options.images.length > 1 ? ['The ' + options.images.length + ' images are attached, in order.'] : []),
+    ...(options.state !== undefined && options.state !== null
+      ? ['Context: ' + (typeof options.state === 'string' ? options.state : JSON.stringify(options.state))]
+      : []),
+    'Questions:',
+    ...lines,
+    'Reply with exactly this JSON object, each value replaced by the probability of yes: '
+      + JSON.stringify(Object.fromEntries(ids.map((id) => [id, 0.5])))
+  ].join('\n');
+  const content: unknown[] = [{ type: 'text', text }];
+  for (const url of options.images) content.push({ type: 'image_url', image_url: { url } });
+  return {
+    model: target().model,
+    temperature: 0,
+    messages: [
+      { role: 'system', content: CHAT_SYSTEM },
+      { role: 'user', content }
+    ]
+  };
+}
+
+// A probability from a chat reply: a number, a numeric string or a boolean,
+// clamped to [0, 1]. Anything else is no answer.
+function probability(value: unknown): number | undefined {
+  const parsed = typeof value === 'boolean' ? (value ? 1 : 0)
+    : typeof value === 'string' && value.trim() !== '' ? Number(value)
+    : num(value);
+  return parsed === undefined || !Number.isFinite(parsed) ? undefined : Math.min(1, Math.max(0, parsed));
+}
+
+// Reads the answers from a chat reply. The JSON object may sit in a ```json
+// fence or between sentences; only the ids asked as noul are kept.
+export function parseChatAnswers(payload: unknown, questions: Record<string, Question>): Record<string, Answer> {
+  const choices = ((payload ?? {}) as Record<string, unknown>).choices;
+  const message = ((Array.isArray(choices) ? choices[0] : undefined) as { message?: Record<string, unknown> } | undefined)?.message;
+  const raw = message?.content;
+  // Some servers return the content as parts rather than one string.
+  const text = typeof raw === 'string' ? raw
+    : Array.isArray(raw) ? raw.map((part) => (part as { text?: unknown } | null)?.text).filter((t) => typeof t === 'string').join('')
+    : '';
+  // A refusal with no content answers nothing, like a Decisions v1 refusal.
+  if (text.trim() === '' && typeof message?.refusal === 'string') return {};
+  // A reasoning model may think aloud in <think> tags first, braces and all.
+  const reply = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(reply);
+  const body = fenced ? fenced[1] : reply;
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  let parsed: unknown;
+  try {
+    parsed = start >= 0 && end > start ? JSON.parse(body.slice(start, end + 1)) : undefined;
+  } catch {
+    parsed = undefined;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new AppError('model_unavailable', 'the chat reply holds no JSON object', { retryable: false });
+  }
+  const values = parsed as Record<string, unknown>;
+  const answers: Record<string, Answer> = {};
+  for (const [name, q] of Object.entries(questions)) {
+    if (q.type !== 'noul' || !Object.hasOwn(values, name)) continue;
+    const noul = probability(values[name]);
+    if (noul !== undefined) answers[name] = { type: 'noul', noul };
+  }
+  return answers;
+}
+
 // Scales an image data URL up so its short side is at least MIN_SIDE.
 export async function atLeastMinSide(url: string): Promise<string> {
   const comma = url.indexOf(',');
@@ -318,7 +430,8 @@ export async function atLeastMinSide(url: string): Promise<string> {
 
 // One request/response round against the API, with the abort timeout applied.
 async function once(options: DecideOptions, key: string): Promise<DecideResult> {
-  if (!isLiquidApi()) options = { ...options, images: await Promise.all(options.images.map(atLeastMinSide)) };
+  const chat = isChatApi();
+  if (chat || !isLiquidApi()) options = { ...options, images: await Promise.all(options.images.map(atLeastMinSide)) };
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? config.modelTimeoutMs;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -331,7 +444,7 @@ async function once(options: DecideOptions, key: string): Promise<DecideResult> 
         'content-type': 'application/json',
         'user-agent': USER_AGENT
       },
-      body: JSON.stringify(requestBody(options)),
+      body: JSON.stringify(chat ? chatBody(options) : requestBody(options)),
       signal: controller.signal
     });
     if (!response.ok) {
@@ -344,6 +457,16 @@ async function once(options: DecideOptions, key: string): Promise<DecideResult> 
       );
     }
     const payload = (await response.json()) as Record<string, unknown>;
+    if (chat) {
+      // The chat usage names its input prompt_tokens.
+      const usage = (payload.usage ?? {}) as Record<string, unknown>;
+      return {
+        answers: parseChatAnswers(payload, options.questions),
+        usage: parseUsage({ input_tokens: usage.prompt_tokens, cost: usage.cost }),
+        latencyMs: Date.now() - started,
+        attempts: 1
+      };
+    }
     const rawAnswers = (payload.answers ?? {}) as Record<string, unknown>;
     const answers: Record<string, Answer> = {};
     for (const [name, raw] of Object.entries(rawAnswers)) {
@@ -384,6 +507,10 @@ export async function decide(options: DecideOptions): Promise<DecideResult> {
   assertModel();
   if (!target().url) throw new AppError('internal', 'your model server has no address; set it on the panel\'s Models page');
   const key = apiKey();
+  // The chat format answers noul questions only: with none, there is nothing to send.
+  if (isChatApi() && !Object.values(options.questions).some((q) => q.type === 'noul')) {
+    return { answers: {}, usage: emptyUsage(), latencyMs: 0, attempts: 0 };
+  }
   const maxAttempts = Math.max(1, options.attempts ?? config.modelRetryAttempts);
   const started = Date.now();
   let lastError: AppError | undefined;
